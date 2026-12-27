@@ -2813,20 +2813,18 @@ private fun SetupGateContent(
     val remoteUserAvatar = u?.avatarUrl(store.baseUrl).orEmpty()
     val isDefaultUserAvatar = remoteUserAvatar.isBlank() || remoteUserAvatar.endsWith("/avatars/default.png")
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding(),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 32.dp, vertical = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+    if (!showConfirm) {
+        Box(
+            modifier = Modifier.fillMaxSize().statusBarsPadding(),
+            contentAlignment = Alignment.Center,
         ) {
-            if (!showConfirm) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 32.dp, vertical = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 AvatarBadge(url = siteLogoRemote, localRes = siteLogoLocal, fallbackChar = store.activeSiteTitle.take(1), size = 96.dp, roundedSquare = true)
                 Spacer(Modifier.height(20.dp))
                 Text(
@@ -2855,7 +2853,7 @@ private fun SetupGateContent(
                     textAlign = TextAlign.Center,
                 )
                 Spacer(Modifier.height(30.dp))
-                Button(minHeight = 36.dp, minWidth = 52.dp, insideMargin = PaddingValues(horizontal = 14.dp, vertical = 6.dp), 
+                Button(minHeight = 36.dp, minWidth = 52.dp, insideMargin = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                     onClick = onOpenCredentials,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp),
                     colors = ButtonDefaults.buttonColorsPrimary(),
@@ -2870,46 +2868,88 @@ private fun SetupGateContent(
                     fontSize = 11.sp,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
-            } else {
+            }
+        }
+        return
+    }
+
+    val scope = rememberCoroutineScope()
+    var selectedKeyId by remember { mutableStateOf(-1) }
+    var confirmingKey by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) { store.refreshTokensSilently() }
+    LaunchedEffect(store.apiTokens) {
+        if (selectedKeyId !in store.apiTokens.map { it.id }) {
+            val preferred = store.apiTokens.firstOrNull { it.status == 1 && it.name == store.selectedKeyName }
+                ?: store.apiTokens.firstOrNull { it.status == 1 }
+                ?: store.apiTokens.firstOrNull()
+            selectedKeyId = preferred?.id ?: -1
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        AvatarBadge(url = siteLogoRemote, localRes = siteLogoLocal, fallbackChar = store.activeSiteTitle.take(1), size = 82.dp, roundedSquare = true)
-                        Spacer(Modifier.height(8.dp))
-                        Text(store.activeSiteTitle, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        AvatarBadge(url = siteLogoRemote, localRes = siteLogoLocal, fallbackChar = store.activeSiteTitle.take(1), size = 68.dp, roundedSquare = true)
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            store.activeSiteTitle,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
                     }
                     Text(
                         text = "+",
-                        fontSize = 26.sp,
+                        fontSize = 24.sp,
                         fontWeight = FontWeight.Bold,
                         color = MiuixTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 22.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp),
                     )
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
                         AvatarBadge(
                             url = remoteUserAvatar,
                             localRes = if (isDefaultUserAvatar) R.drawable.builtin_default_avatar else null,
                             fallbackChar = u?.displayName?.take(1) ?: "我",
-                            size = 82.dp,
+                            size = 68.dp,
                             roundedSquare = false,
                         )
-                        Spacer(Modifier.height(8.dp))
-                        Text("我的头像", fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                        Spacer(Modifier.height(6.dp))
+                        Text("我的头像", fontSize = 11.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1)
                     }
                 }
 
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(18.dp))
                 Text(
                     text = "是此账户吗？",
-                    fontSize = 22.sp,
+                    fontSize = 21.sp,
                     fontWeight = FontWeight.Bold,
                     color = MiuixTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Center,
                 )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
 
                 val accountTitle = store.user?.displayName?.takeIf { it.isNotBlank() }
                     ?: store.user?.username?.takeIf { it.isNotBlank() }
@@ -2921,6 +2961,7 @@ private fun SetupGateContent(
                     color = MiuixTheme.colorScheme.primary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
                 )
                 Spacer(Modifier.height(6.dp))
 
@@ -2946,37 +2987,87 @@ private fun SetupGateContent(
                 )
 
                 if (store.isLoading) {
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(10.dp))
                     LinearProgressIndicator(modifier = Modifier.widthIn(min = 120.dp, max = 160.dp))
                     Spacer(Modifier.height(4.dp))
                     Text("正在同步账户资料与头像…", fontSize = 11.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                 }
 
-                Spacer(Modifier.height(22.dp))
+                Spacer(Modifier.height(16.dp))
                 KeyPickInSetup(
                     store = store,
-                    onAccountConfirmed = onConfirmAccount,
+                    selectedId = selectedKeyId,
+                    onSelect = { selectedKeyId = it },
                 )
+            }
 
-                Spacer(Modifier.height(14.dp))
-                Button(minHeight = 36.dp, minWidth = 52.dp, insideMargin = PaddingValues(horizontal = 14.dp, vertical = 6.dp), 
-                    onClick = onOpenCredentials,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp),
-                    colors = ButtonDefaults.buttonColors(),
-                ) { Text("不是此账户，重新绑定") }
-                Spacer(Modifier.height(4.dp))
-                TextButton(minHeight = 28.dp, insideMargin = PaddingValues(horizontal = 8.dp, vertical = 3.dp), 
-                    text = "清空当前站凭证并返回上一步",
-                    onClick = onBackToStep1,
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MiuixTheme.colorScheme.surface)
+                    .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(
+                    minHeight = 44.dp, minWidth = 52.dp,
+                    insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    onClick = {
+                        if (confirmingKey || store.user == null) return@Button
+                        confirmingKey = true
+                        scope.launch {
+                            val chosen = store.apiTokens.firstOrNull { it.id == selectedKeyId }
+                            if (chosen != null) {
+                                store.fetchFullTokenKey(chosen.id)?.let { fullKey ->
+                                    store.setPrimarySk(fullKey, chosen.name)
+                                    store.refreshAll(silent = true, includeHeavy = false)
+                                }
+                            }
+                            confirmingKey = false
+                            onConfirmAccount()
+                        }
+                    },
+                    enabled = store.user != null && !store.isLoading && !confirmingKey,
                     modifier = Modifier.fillMaxWidth(),
-                )
-                if (store.multiSiteEnabled) {
-                    SiteSwitchIconButton(
-                        onClick = onOpenSiteSwitch,
-                        size = 38.dp,
-                        modifier = Modifier.align(Alignment.CenterHorizontally),
+                    colors = ButtonDefaults.buttonColorsPrimary(),
+                ) {
+                    Text(
+                        when {
+                            store.user == null -> "无有效用户资料，不可进入"
+                            store.isLoading -> "正在同步账户信息…"
+                            confirmingKey -> "正在应用所选 Key…"
+                            else -> "确认并进入主页"
+                        },
+                        fontSize = 15.sp,
                     )
                 }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Button(
+                        minHeight = 36.dp, minWidth = 52.dp,
+                        insideMargin = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                        onClick = onOpenCredentials,
+                        enabled = !confirmingKey,
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(),
+                    ) { Text("换绑其他账户", fontSize = 12.sp, maxLines = 1) }
+                    Button(
+                        minHeight = 36.dp, minWidth = 52.dp,
+                        insideMargin = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                        onClick = onBackToStep1,
+                        enabled = !confirmingKey,
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(),
+                    ) { Text("清空并返回上一步", fontSize = 12.sp, maxLines = 1) }
+                }
+            }
+        }
+
+        if (store.multiSiteEnabled) {
+            Box(modifier = Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 12.dp)) {
+                SiteSwitchIconButton(onClick = onOpenSiteSwitch, size = 36.dp)
             }
         }
     }
@@ -2985,24 +3076,9 @@ private fun SetupGateContent(
 @Composable
 private fun KeyPickInSetup(
     store: DashboardStore,
-    onAccountConfirmed: () -> Unit,
+    selectedId: Int,
+    onSelect: (Int) -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
-    var selectedId by remember { mutableStateOf(-1) }
-    var confirming by remember { mutableStateOf(false) }
-
-    LaunchedEffect(Unit) {
-        store.refreshTokensSilently()
-    }
-    LaunchedEffect(store.apiTokens) {
-        if (selectedId !in store.apiTokens.map { it.id }) {
-            val preferred = store.apiTokens.firstOrNull { it.status == 1 && it.name == store.selectedKeyName }
-                ?: store.apiTokens.firstOrNull { it.status == 1 }
-                ?: store.apiTokens.firstOrNull()
-            selectedId = preferred?.id ?: -1
-        }
-    }
-
     Text(
         text = "先挑一把 Key 使用（之后随时可换）",
         fontSize = 13.sp,
@@ -3013,15 +3089,21 @@ private fun KeyPickInSetup(
 
     when {
         store.apiTokens.isNotEmpty() -> {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 220.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 store.apiTokens.forEach { token ->
                     TokenKeyOptionRow(
                         token = token,
                         site = store.site,
                         isCurrent = token.id == selectedId,
-                        enabled = token.status == 1 && !confirming,
+                        enabled = token.status == 1,
                         badgeText = "已选",
-                        onClick = { selectedId = token.id },
+                        onClick = { onSelect(token.id) },
                     )
                 }
             }
@@ -3037,50 +3119,20 @@ private fun KeyPickInSetup(
             Text(
                 "暂未读取到可用令牌，可先进主页到「令牌」页新建或挑选。",
                 fontSize = 12.sp,
+                textAlign = TextAlign.Center,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
         }
     }
 
-    Spacer(Modifier.height(20.dp))
     if (store.user == null) {
+        Spacer(Modifier.height(10.dp))
         Text(
             text = "未获取到真实用户资料（令牌可能无效、已过期或缺少用户权限），暂不允许进入主页。",
             fontSize = 12.sp,
             lineHeight = 18.sp,
             fontWeight = FontWeight.Medium,
             color = Color(0xFFEF4444),
-            modifier = Modifier.padding(bottom = 10.dp),
-        )
-    }
-    Button(minHeight = 36.dp, minWidth = 52.dp, insideMargin = PaddingValues(horizontal = 14.dp, vertical = 6.dp), 
-        onClick = {
-            if (confirming || store.user == null) return@Button
-            confirming = true
-            scope.launch {
-                val chosen = store.apiTokens.firstOrNull { it.id == selectedId }
-                if (chosen != null) {
-                    store.fetchFullTokenKey(chosen.id)?.let { fullKey ->
-                        store.setPrimarySk(fullKey, chosen.name)
-                        store.refreshAll(silent = true, includeHeavy = false)
-                    }
-                }
-                confirming = false
-                onAccountConfirmed()
-            }
-        },
-        enabled = store.user != null && !store.isLoading && !confirming,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp),
-        colors = ButtonDefaults.buttonColorsPrimary(),
-    ) {
-        Text(
-            when {
-                store.user == null -> "无有效用户资料，不可进入"
-                store.isLoading -> "正在同步账户信息…"
-                confirming -> "正在应用所选 Key…"
-                else -> "确认，进入主页"
-            },
-            fontSize = 15.sp,
         )
     }
 }
@@ -3096,7 +3148,7 @@ private fun GroupInfoBlock(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AvatarBadge(url = siteLogoUrl(store), fallbackChar = "鼠", size = 54.dp)
+        AvatarBadge(url = "", localRes = R.mipmap.app_icon, fallbackChar = "芝", size = 54.dp, roundedSquare = true)
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(groupTitle, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
