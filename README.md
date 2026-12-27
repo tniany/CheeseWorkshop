@@ -34,7 +34,7 @@
 ## 📥 下载与安装
 
 - **最新版本（推荐）**：前往 [Releases 最新页](https://github.com/tniany/CheeseWorkshop/releases/latest) 下载 `CheeseWorkshop-vX.Y.Z.apk`
-- **直接下载当前最新版**：[CheeseWorkshop-v1.6.14.apk](https://github.com/tniany/CheeseWorkshop/releases/download/v1.6.14/CheeseWorkshop-v1.6.14.apk)
+- **直接下载当前最新版**：[CheeseWorkshop-v1.6.15.apk](https://github.com/tniany/CheeseWorkshop/releases/download/v1.6.15/CheeseWorkshop-v1.6.15.apk)
 
 ### 安装说明
 1. 系统要求 **Android 7.0（API 24）及以上**。

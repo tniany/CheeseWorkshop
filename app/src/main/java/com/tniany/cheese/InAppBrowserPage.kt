@@ -80,12 +80,46 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 private const val DESKTOP_USER_AGENT =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
-private fun applyBrowserUserAgent(wv: WebView?, desktopMode: Boolean) {
+// 强制桌面布局视口：将页面 viewport 宽度固定为桌面标准 980px 并整体缩放适应屏幕，
+// 使 CSS @media 媒体查询命中桌面端而非手机窄屏布局（等同浏览器「桌面版网站」）。
+private const val DESKTOP_VIEWPORT_JS = """
+(function() {
+    try {
+        var meta = document.querySelector('meta[name="viewport"]');
+        if (!meta) {
+            meta = document.createElement('meta');
+            meta.setAttribute('name', 'viewport');
+            (document.head || document.documentElement).appendChild(meta);
+        }
+        meta.setAttribute('content', 'width=980');
+    } catch (e) {}
+})();
+"""
+
+private fun applyDesktopViewport(wv: WebView?) {
+    wv?.evaluateJavascript(DESKTOP_VIEWPORT_JS, null)
+}
+
+private fun applyBrowserUserAgent(context: Context, wv: WebView?, desktopMode: Boolean, onDone: () -> Unit = {}) {
     if (wv == null) return
-    wv.settings.userAgentString = if (desktopMode) DESKTOP_USER_AGENT else null
-    wv.settings.loadWithOverviewMode = true
+    // 1. 内核原生桌面模式（部分新版 WebView 提供隐藏 setDesktopMode 接口，尝试开启）
+    runCatching {
+        val m = wv.settings.javaClass.getMethod("setDesktopMode", Boolean::class.javaPrimitiveType)
+        m.isAccessible = true
+        m.invoke(wv.settings, desktopMode)
+    }
+    // 2. 桌面 UA 标识
+    wv.settings.userAgentString = if (desktopMode) {
+        DESKTOP_USER_AGENT
+    } else {
+android.webkit.WebSettings.getDefaultUserAgent(context)
+    }
+    // 3. 宽视口 + 按页宽缩放铺满屏幕
     wv.settings.useWideViewPort = true
+    wv.settings.loadWithOverviewMode = true
+    if (desktopMode) applyDesktopViewport(wv)
     wv.reload()
+    onDone()
 }
 
 private tailrec fun Context.findHostActivity(): Activity? = when (this) {
@@ -110,7 +144,8 @@ fun InAppBrowserPage(
     var currentUrl by remember { mutableStateOf(url) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var startupDismissed by remember { mutableStateOf(false) }
-    var desktopMode by remember { mutableStateOf(false) }
+    val desktopModeState = remember { mutableStateOf(false) }
+    var desktopMode by desktopModeState
 
     // 兜底：最多展示 4 秒启动动画，防止个别网站回调慢导致一直停在启动页
     LaunchedEffect(Unit) {
@@ -173,7 +208,10 @@ fun InAppBrowserPage(
                 shortcuts.forEach { (label, target) ->
                     PillButton(
                         text = label,
-                        onClick = { webViewRef?.loadUrl(target) },
+                        onClick = {
+                            webViewRef?.loadUrl(target)
+                            if (desktopMode) view.postDelayed({ applyDesktopViewport(webViewRef) }, 600)
+                        },
                         primary = currentUrl.trimEnd('/') == target.trimEnd('/'),
                     )
                 }
@@ -182,7 +220,7 @@ fun InAppBrowserPage(
                     text = if (desktopMode) "电脑 UA·已开" else "电脑 UA",
                     onClick = {
                         desktopMode = !desktopMode
-                        applyBrowserUserAgent(webViewRef, desktopMode)
+                        applyBrowserUserAgent(context, webViewRef, desktopMode)
                         Toast.makeText(context, if (desktopMode) "已切换电脑桌面 UA 访问" else "已恢复手机默认 UA", Toast.LENGTH_SHORT).show()
                     },
                     primary = desktopMode,
@@ -257,10 +295,12 @@ fun InAppBrowserPage(
                                 favicon: android.graphics.Bitmap?,
                             ) {
                                 if (!startedUrl.isNullOrBlank()) currentUrl = startedUrl
+                                if (desktopModeState.value) applyDesktopViewport(view)
                             }
 
                             override fun onPageFinished(view: WebView?, finishedUrl: String?) {
                                 if (!finishedUrl.isNullOrBlank()) currentUrl = finishedUrl
+                                if (desktopModeState.value) applyDesktopViewport(view)
                                 startupDismissed = true
                             }
                         }
@@ -310,7 +350,7 @@ fun InAppBrowserPage(
                             .clip(CircleShape)
                             .clickable {
                                 desktopMode = !desktopMode
-                                applyBrowserUserAgent(webViewRef, desktopMode)
+                                applyBrowserUserAgent(context, webViewRef, desktopMode)
                             }
                             .padding(horizontal = 10.dp, vertical = 6.dp),
                     )
