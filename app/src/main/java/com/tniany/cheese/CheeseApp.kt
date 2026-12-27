@@ -2,6 +2,10 @@ package com.tniany.cheese
 
 import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.graphics.BitmapFactory
+import androidx.compose.ui.graphics.asImageBitmap
 import android.net.Uri
 import java.io.File
 import android.widget.Toast
@@ -138,6 +142,7 @@ fun CheeseApp(store: DashboardStore) {
     var showKeyPicker by remember { mutableStateOf(false) }
     var showPatGuide by remember { mutableStateOf(false) }
     var showSiteDialog by remember { mutableStateOf(false) }
+    var inAppBrowserUrl by remember { mutableStateOf<String?>(null) }
     var showSiteSwitchDialog by remember { mutableStateOf(false) }
     var showSiteManagerPage by remember { mutableStateOf(false) }
     var showSiteAddDialog by remember { mutableStateOf(false) }
@@ -292,14 +297,16 @@ fun CheeseApp(store: DashboardStore) {
     }
 
     val subtitle = when {
+        inAppBrowserUrl != null -> "内置浏览器 · 站点签到与网页浏览"
         showPlaygroundPage -> "当前页：演练场 · 选令牌与模型对话"
         showAboutPage -> "当前页：关于作者与交流群"
         showSiteManagerPage -> "当前页：中转站管理 · 添加与切换"
         else -> pageSubtitles.getOrElse(pagerState.currentPage) { pageSubtitles[0] }
     }
 
-    BackHandler(enabled = showAboutPage || showPlaygroundPage || showSetupConfirm || showSiteManagerPage) {
+    BackHandler(enabled = inAppBrowserUrl != null || showAboutPage || showPlaygroundPage || showSetupConfirm || showSiteManagerPage) {
         when {
+            inAppBrowserUrl != null -> inAppBrowserUrl = null
             showSetupConfirm -> {
                 showSetupConfirm = false
                 credentialFromSetup = false
@@ -334,17 +341,18 @@ fun CheeseApp(store: DashboardStore) {
                     Column(modifier = Modifier.fillMaxSize()) {
                         if (!inSetupGate) {
                         SmallTopAppBar(
-                            title = store.activeSiteTitle,
+                            title = if (inAppBrowserUrl != null) "站点网页" else store.activeSiteTitle,
                             subtitle = subtitle,
                             color = Color.Transparent,
                             navigationIcon = {
-                                if (showAboutPage || showPlaygroundPage || showSiteManagerPage) {
+                                if (inAppBrowserUrl != null || showAboutPage || showPlaygroundPage || showSiteManagerPage) {
                                     Box(
                                         modifier = Modifier
                                             .padding(start = 6.dp)
                                             .size(40.dp)
                                             .clip(CircleShape)
                                             .clickable {
+                                                inAppBrowserUrl = null
                                                 showPlaygroundPage = false
                                                 showAboutPage = false
                                                 showSiteManagerPage = false
@@ -384,7 +392,14 @@ fun CheeseApp(store: DashboardStore) {
                         }
 
                         Box(modifier = Modifier.weight(1f)) {
-                            if (inSetupGate) {
+                            if (inAppBrowserUrl != null) {
+                                InAppBrowserPage(
+                                    url = inAppBrowserUrl!!,
+                                    baseUrl = store.baseUrl,
+                                    onNavigate = { inAppBrowserUrl = it },
+                                    onClose = { inAppBrowserUrl = null },
+                                )
+                            } else if (inSetupGate) {
                                 SetupGateContent(
                                     store = store,
                                     showConfirm = showSetupConfirm,
@@ -543,6 +558,9 @@ fun CheeseApp(store: DashboardStore) {
                                             onOpenPatGuide = { showPatGuide = true },
                                             onOpenClear = { showClearConfirm = true },
                                             onOpenSite = { openBrowser(context, store.baseUrl) },
+                                            onOpenCheckinBrowser = {
+                                                inAppBrowserUrl = store.baseUrl.trim().trimEnd('/') + "/billing/checkin"
+                                            },
                                             onOpenSiteSwitch = { showSiteSwitchDialog = true },
                                             onOpenSiteManager = { showSiteManagerPage = true },
                                             onAddSite = { showSiteAddDialog = true },
@@ -553,7 +571,7 @@ fun CheeseApp(store: DashboardStore) {
                         }
                     }
 
-                    if (!showPlaygroundPage && !showSiteManagerPage && !inSetupGate) {
+                    if (inAppBrowserUrl == null && !showPlaygroundPage && !showSiteManagerPage && !inSetupGate) {
                     GlassBottomBar(
                         items = navItems,
                         selectedIndex = pagerState.currentPage.coerceIn(0, navItems.size - 1),
@@ -1138,6 +1156,7 @@ fun AvatarBadge(
     size: Dp,
     roundedSquare: Boolean = false,
     localRes: Int? = null,
+    localPath: String? = null,
 ) {
     val shape = if (roundedSquare) RoundedCornerShape(12.dp) else CircleShape
     Box(
@@ -1147,7 +1166,18 @@ fun AvatarBadge(
             .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.13f)),
         contentAlignment = Alignment.Center,
     ) {
-        if (localRes != null) {
+        val localBmp = remember(localPath) {
+            if (localPath.isNullOrBlank()) null
+            else runCatching { BitmapFactory.decodeFile(localPath)?.asImageBitmap() }.getOrNull()
+        }
+        if (localBmp != null) {
+            Image(
+                bitmap = localBmp,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+            )
+        } else if (localRes != null) {
             Image(
                 painter = painterResource(id = localRes),
                 contentDescription = null,
@@ -1285,7 +1315,7 @@ private fun HomePage(
                     }
                     Spacer(Modifier.width(12.dp))
                     val userAvatar = store.user?.avatarUrl(store.baseUrl) ?: siteLogoUrl(store)
-                    AvatarBadge(url = userAvatar, fallbackChar = store.user?.displayName ?: "鼠", size = 46.dp)
+                    AvatarBadge(url = userAvatar, fallbackChar = store.user?.displayName ?: "鼠", size = 46.dp, localPath = store.customAvatarPath.takeIf { it.isNotBlank() })
                 }
 
                 Spacer(Modifier.height(12.dp))
@@ -2056,6 +2086,7 @@ private fun MinePage(
     onOpenPatGuide: () -> Unit,
     onOpenClear: () -> Unit,
     onOpenSite: () -> Unit,
+    onOpenCheckinBrowser: () -> Unit,
     onOpenSiteSwitch: () -> Unit,
     onOpenSiteManager: () -> Unit,
     onAddSite: () -> Unit,
@@ -2080,6 +2111,7 @@ private fun MinePage(
                         url = store.user?.avatarUrl(store.baseUrl) ?: siteLogoUrl(store),
                         fallbackChar = store.user?.displayName ?: "鼠",
                         size = 52.dp,
+                        localPath = store.customAvatarPath.takeIf { it.isNotBlank() },
                     )
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
@@ -2222,7 +2254,14 @@ private fun MinePage(
                 )
                 HorizontalDivider(Modifier.padding(vertical = 4.dp))
                 BasicComponent(
-                    title = "浏览器打开${store.activeSiteTitle}",
+                    title = "内置浏览器签到",
+                    summary = "在 App 内置浏览器打开当前中转站签到页，登录后点击签到领额度",
+                    insideMargin = PaddingValues(vertical = 12.dp),
+                    onClick = onOpenCheckinBrowser,
+                )
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                BasicComponent(
+                    title = "外部浏览器打开${store.activeSiteTitle}",
                     summary = store.baseUrl.removeSuffix("/"),
                     insideMargin = PaddingValues(vertical = 12.dp),
                     onClick = onOpenSite,
@@ -2261,6 +2300,15 @@ private fun AboutPage(
     onCheckUpdate: () -> Unit,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val ok = store.saveCustomAvatar(uri)
+                store.notifyAction(if (ok) "已设为通用头像，全局生效" else "头像导入失败，请换一张图片重试")
+            }
+        }
+    }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
@@ -2366,9 +2414,10 @@ private fun AboutPage(
                             url = store.user?.avatarUrl(store.baseUrl) ?: siteLogoUrl(store),
                             fallbackChar = store.user?.displayName ?: "我",
                             size = 56.dp,
+                            localPath = store.customAvatarPath.takeIf { it.isNotBlank() },
                         )
                         Spacer(Modifier.height(6.dp))
-                        Text("我的头像（站内同步）", fontSize = 11.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1)
+                        Text(if (store.customAvatarPath.isNotBlank()) "我的头像（本地通用）" else "我的头像（站内同步）", fontSize = 11.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1)
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
                         AvatarBadge(url = siteLogoUrl(store), fallbackChar = "站", size = 56.dp)
@@ -2376,6 +2425,31 @@ private fun AboutPage(
                         Text("站点头像（自动同步）", fontSize = 11.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1)
                     }
                 }
+                Spacer(Modifier.height(12.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    PillButton(
+                        text = "上传本地通用头像",
+                        onClick = { avatarPicker.launch("image/*") },
+                        modifier = Modifier.weight(1f),
+                    )
+                    PillButton(
+                        text = "恢复站内头像",
+                        onClick = {
+                            store.clearCustomAvatar()
+                            store.notifyAction("已恢复为站内同步头像")
+                        },
+                        primary = false,
+                        enabled = store.customAvatarPath.isNotBlank(),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "通用头像在本机所有页面（首页、我的、关于、绑定确认页）统一显示，仅保存在本机，不会修改中转站账号资料。",
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
             }
         }
 
@@ -2994,6 +3068,7 @@ private fun SetupGateContent(
                             fallbackChar = u?.displayName?.take(1) ?: "我",
                             size = 68.dp,
                             roundedSquare = false,
+                            localPath = store.customAvatarPath.takeIf { it.isNotBlank() },
                         )
                         Spacer(Modifier.height(6.dp))
                         Text("我的头像", fontSize = 11.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1)

@@ -1,6 +1,9 @@
 package com.tniany.cheese
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -8,14 +11,60 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
+import java.io.File
+import java.io.FileOutputStream
 import java.util.Locale
 
 class DashboardStore(context: Context) {
+    private val appContext = context.applicationContext
     private val prefs = context.getSharedPreferences("newapi_dashboard_prefs", Context.MODE_PRIVATE)
+
+    var customAvatarPath by mutableStateOf(prefs.getString("custom_avatar_path", "") ?: "")
+        private set
+
+    suspend fun saveCustomAvatar(uri: Uri): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val cr = appContext.contentResolver
+            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, boundsOpts) }
+            if (boundsOpts.outWidth <= 0 || boundsOpts.outHeight <= 0) throw IllegalArgumentException("无法解析图片")
+
+            var sample = 1
+            while (maxOf(boundsOpts.outWidth, boundsOpts.outHeight) / (sample * 2) >= 512) sample *= 2
+            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+            val raw = cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, decodeOpts) }
+                ?: throw IllegalArgumentException("读取图片失败")
+
+            val side = minOf(raw.width, raw.height)
+            val square = Bitmap.createBitmap(raw, (raw.width - side) / 2, (raw.height - side) / 2, side, side)
+            val scaled = Bitmap.createScaledBitmap(square, 384, 384, true)
+
+            val dir = appContext.filesDir
+            dir.listFiles()?.filter { it.name.startsWith("custom_avatar_") }?.forEach { it.delete() }
+            val outFile = File(dir, "custom_avatar_${System.currentTimeMillis()}.jpg")
+            FileOutputStream(outFile).use { out -> scaled.compress(Bitmap.CompressFormat.JPEG, 90, out) }
+
+            if (square !== raw && !square.isRecycled) square.recycle()
+            if (!scaled.isRecycled) scaled.recycle()
+            if (!raw.isRecycled) raw.recycle()
+
+            prefs.edit().putString("custom_avatar_path", outFile.absolutePath).apply()
+            withContext(Dispatchers.Main) { customAvatarPath = outFile.absolutePath }
+            true
+        }.getOrDefault(false)
+    }
+
+    fun clearCustomAvatar() {
+        appContext.filesDir.listFiles()?.filter { it.name.startsWith("custom_avatar_") }?.forEach { it.delete() }
+        prefs.edit().remove("custom_avatar_path").apply()
+        customAvatarPath = ""
+    }
 
     var baseUrl by mutableStateOf(prefs.getString("baseUrl", DEFAULT_BASE_URL) ?: DEFAULT_BASE_URL)
         private set
