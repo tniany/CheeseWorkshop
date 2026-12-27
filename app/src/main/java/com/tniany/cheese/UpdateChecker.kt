@@ -27,9 +27,9 @@ object UpdateChecker {
     private const val API_TAGS = "https://api.github.com/repos/tniany/CheeseWorkshop/tags?per_page=1"
 
     // 国内常用 GitHub 下载加速前缀
-    private const val MIRROR_1 = "https://ghfast.top/"
-    private const val MIRROR_2 = "https://gh-proxy.com/"
-    private const val MIRROR_3 = "https://ghproxy.net/"
+    private const val MIRROR_1 = "https://gh-proxy.com/"
+    private const val MIRROR_2 = "https://ghproxy.net/"
+    private const val MIRROR_3 = "https://ghproxy.cfd/"
 
     val DOWNLOAD_SOURCE_LABELS = listOf("自动加速", "加速 1", "加速 2", "加速 3", "官方直连")
 
@@ -128,14 +128,14 @@ object UpdateChecker {
         }
 
         val candidates: List<Pair<String, String>> = when (sourceIndex) {
-            1 -> listOf("加速源 1 (ghfast)" to MIRROR_1 + apkUrl, "官方直连" to apkUrl)
-            2 -> listOf("加速源 2 (gh-proxy)" to MIRROR_2 + apkUrl, "官方直连" to apkUrl)
-            3 -> listOf("加速源 3 (ghproxy.net)" to MIRROR_3 + apkUrl, "官方直连" to apkUrl)
+            1 -> listOf("加速源 1 (gh-proxy)" to MIRROR_1 + apkUrl, "官方直连" to apkUrl)
+            2 -> listOf("加速源 2 (ghproxy.net)" to MIRROR_2 + apkUrl, "官方直连" to apkUrl)
+            3 -> listOf("加速源 3 (ghproxy.cfd)" to MIRROR_3 + apkUrl, "官方直连" to apkUrl)
             4 -> listOf("官方直连" to apkUrl)
             else -> listOf(
-                "加速源 1 (ghfast)" to MIRROR_1 + apkUrl,
-                "加速源 2 (gh-proxy)" to MIRROR_2 + apkUrl,
-                "加速源 3 (ghproxy.net)" to MIRROR_3 + apkUrl,
+                "加速源 1 (gh-proxy)" to MIRROR_1 + apkUrl,
+                "加速源 2 (ghproxy.net)" to MIRROR_2 + apkUrl,
+                "加速源 3 (ghproxy.cfd)" to MIRROR_3 + apkUrl,
                 "官方直连" to apkUrl,
             )
         }

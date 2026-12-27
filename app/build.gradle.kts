@@ -18,8 +18,8 @@ android {
         applicationId = "com.tniany.cheese"
         minSdk = 24
         targetSdk = 37
-        versionCode = 22
-        versionName = "1.6.7"
+        versionCode = 23
+        versionName = "1.6.8"
     }
 
     buildFeatures {
