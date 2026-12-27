@@ -1,0 +1,14 @@
+*.iml
+.gradle/
+.kotlin/
+build/
+local.properties
+.idea/
+.DS_Store
+/cheese-release.jks
+*.jks
+*.keystore
+app/build/
+captures/
+.externalNativeBuild/
+.cxx/
