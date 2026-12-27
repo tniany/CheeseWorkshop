@@ -37,6 +37,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -100,6 +101,10 @@ import kotlin.math.roundToInt
 
 private val LocalGlassEnabled = staticCompositionLocalOf { true }
 
+data class FullInfoDetail(val title: String, val value: String, val extra: String = "")
+
+val LocalShowFullInfo = staticCompositionLocalOf<(FullInfoDetail) -> Unit> { {} }
+
 private val DAILY_QUOTES = listOf(
     "小老鼠今天也要攒够属于自己的奶酪。",
     "代码写顺了，奶酪自然就有了。",
@@ -140,6 +145,7 @@ fun CheeseApp(store: DashboardStore) {
     var showCreateToken by remember { mutableStateOf(false) }
     var tokenToDelete by remember { mutableStateOf<ApiToken?>(null) }
     var selectedLog by remember { mutableStateOf<LogEntry?>(null) }
+    var fullInfoDetail by remember { mutableStateOf<FullInfoDetail?>(null) }
 
     var updateRelease by remember { mutableStateOf<AppRelease?>(null) }
     var updateChecking by remember { mutableStateOf(false) }
@@ -303,6 +309,7 @@ fun CheeseApp(store: DashboardStore) {
 
     CompositionLocalProvider(
         LocalGlassEnabled provides store.liquidGlassEnabled,
+        LocalShowFullInfo provides { detail -> fullInfoDetail = detail },
     ) {
         Box(
             modifier = Modifier
@@ -751,6 +758,11 @@ fun CheeseApp(store: DashboardStore) {
                         },
                     )
 
+                    FullInfoDialog(
+                        detail = fullInfoDetail,
+                        onDismiss = { fullInfoDetail = null },
+                    )
+
                     OverlayDialog(
                         renderInRootScaffold = false,
                         show = crashLog != null,
@@ -1022,8 +1034,11 @@ private fun MetricCell(
     sub: String = "",
     modifier: Modifier = Modifier,
 ) {
+    val showFullInfo = LocalShowFullInfo.current
     Column(
         modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .clickable { showFullInfo(FullInfoDetail(label, value, sub)) }
             .padding(vertical = 6.dp, horizontal = 4.dp)
             .heightIn(min = 70.dp),
         verticalArrangement = Arrangement.Center,
@@ -1059,9 +1074,12 @@ private fun MetricCell(
 
 @Composable
 private fun InfoRow(label: String, value: String, maxValueLines: Int = 1) {
+    val showFullInfo = LocalShowFullInfo.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable { showFullInfo(FullInfoDetail(label, value)) }
             .heightIn(min = 32.dp)
             .padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1281,6 +1299,7 @@ private fun HomePage(
                     )
                 }
                 Spacer(Modifier.height(4.dp))
+                val showFullInfo = LocalShowFullInfo.current
                 Text(
                     text = store.mainBalanceLabel,
                     fontSize = 30.sp,
@@ -1288,6 +1307,18 @@ private fun HomePage(
                     color = MiuixTheme.colorScheme.primary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable {
+                            showFullInfo(
+                                FullInfoDetail(
+                                    title = "账户余额（${store.site.customSymbol} 鱼干）",
+                                    value = store.mainBalanceLabel,
+                                    extra = (store.user?.let { "分组 ${it.group} · 原始额度 ${it.quota}" } ?: "") +
+                                        (if (store.lastSyncLabel != "尚未同步") "\n同步时间：${store.lastSyncLabel}" else ""),
+                                )
+                            )
+                        },
                 )
                 if (store.isLoading) {
                     Spacer(Modifier.height(8.dp))
@@ -1462,12 +1493,21 @@ private fun HomePage(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Spacer(Modifier.width(8.dp))
+                                val rankQuotaText = store.site.formatQuota(m.quota)
+                                val showRankQuotaFull = LocalShowFullInfo.current
                                 Text(
-                                    store.site.formatQuota(m.quota),
+                                    rankQuotaText,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = MiuixTheme.colorScheme.primary,
                                     maxLines = 1,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable {
+                                            showRankQuotaFull(
+                                                FullInfoDetail("模型消耗 · ${m.modelName}", rankQuotaText)
+                                            )
+                                        },
                                 )
                             }
                             Spacer(Modifier.height(5.dp))
@@ -1968,7 +2008,14 @@ private fun TokensPage(
 
 @Composable
 private fun MiniStat(label: String, value: String, modifier: Modifier = Modifier) {
-    Column(modifier = modifier.padding(horizontal = 2.dp), verticalArrangement = Arrangement.Center) {
+    val showFullInfo = LocalShowFullInfo.current
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .clickable { showFullInfo(FullInfoDetail(label, value)) }
+            .padding(horizontal = 2.dp, vertical = 2.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
         Text(
             label,
             fontSize = 11.sp,
@@ -3290,6 +3337,79 @@ private fun AppUpdateDialog(
                     minHeight = 28.dp,
                     insideMargin = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FullInfoDialog(
+    detail: FullInfoDetail?,
+    onDismiss: () -> Unit,
+) {
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    OverlayDialog(
+        renderInRootScaffold = false,
+        show = detail != null,
+        title = detail?.title ?: "详情",
+        summary = "完整数值与详情如下，长按文字可自由选择复制",
+        onDismissRequest = onDismiss,
+    ) {
+        val d = detail ?: return@OverlayDialog
+        Column(
+            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            SelectionContainer {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.09f))
+                            .padding(14.dp),
+                    ) {
+                        Text(
+                            d.value,
+                            fontSize = 20.sp,
+                            lineHeight = 28.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MiuixTheme.colorScheme.primary,
+                        )
+                    }
+                    if (d.extra.isNotBlank()) {
+                        Text(
+                            d.extra,
+                            fontSize = 13.sp,
+                            lineHeight = 20.sp,
+                            color = MiuixTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Button(
+                    minHeight = 36.dp, minWidth = 52.dp,
+                    insideMargin = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                ) { Text("关闭", fontSize = 13.sp) }
+                Button(
+                    minHeight = 36.dp, minWidth = 52.dp,
+                    insideMargin = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                    onClick = {
+                        val fullText = if (d.extra.isNotBlank()) "${d.value}\n${d.extra}" else d.value
+                        clipboard.setText(AnnotatedString(fullText))
+                        Toast.makeText(context, "已复制完整内容", Toast.LENGTH_SHORT).show()
+                        onDismiss()
+                    },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColorsPrimary(),
+                ) { Text("复制全部", fontSize = 13.sp) }
             }
         }
     }

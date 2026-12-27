@@ -93,12 +93,17 @@ private fun updatedLabelOf(ts: Long): String {
 
 @Composable
 private fun OvInfoRow(label: String, value: String, valueColor: Color? = null) {
+    val showFullInfo = LocalShowFullInfo.current
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable { showFullInfo(FullInfoDetail(label, value)) }
+            .padding(vertical = 3.dp, horizontal = 2.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        Text(label, fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1)
         Text(
             value,
             fontSize = 13.sp,
@@ -106,14 +111,21 @@ private fun OvInfoRow(label: String, value: String, valueColor: Color? = null) {
             color = valueColor ?: MiuixTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 12.dp),
+            textAlign = androidx.compose.ui.text.style.TextAlign.End,
+            modifier = Modifier.weight(1f).padding(start = 12.dp),
         )
     }
 }
 
 @Composable
 private fun OvBigMetric(label: String, value: String, sub: String, modifier: Modifier = Modifier) {
-    Column(modifier = modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
+    val showFullInfo = LocalShowFullInfo.current
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .clickable { showFullInfo(FullInfoDetail(label, value, sub)) }
+            .padding(horizontal = 4.dp, vertical = 4.dp),
+    ) {
         Text(label, fontSize = 11.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1)
         Spacer(Modifier.height(4.dp))
         Text(value, fontSize = 19.sp, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
