@@ -11,6 +11,14 @@ import java.io.File
 import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -48,6 +56,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -108,6 +117,13 @@ private val LocalGlassEnabled = staticCompositionLocalOf { true }
 
 data class FullInfoDetail(val title: String, val value: String, val extra: String = "")
 
+data class BrowserSession(
+    val siteUrl: String,
+    val siteTitle: String,
+    val initialUrl: String,
+    val sessionKey: Long,
+)
+
 val LocalShowFullInfo = staticCompositionLocalOf<(FullInfoDetail) -> Unit> { {} }
 
 private val DAILY_QUOTES = listOf(
@@ -142,7 +158,11 @@ fun CheeseApp(store: DashboardStore) {
     var showKeyPicker by remember { mutableStateOf(false) }
     var showPatGuide by remember { mutableStateOf(false) }
     var showSiteDialog by remember { mutableStateOf(false) }
-    var inAppBrowserUrl by remember { mutableStateOf<String?>(null) }
+    var browserSession by remember { mutableStateOf<BrowserSession?>(null) }
+    var lastBrowserSession by remember { mutableStateOf<BrowserSession?>(null) }
+    LaunchedEffect(browserSession) {
+        if (browserSession != null) lastBrowserSession = browserSession
+    }
     var showSiteSwitchDialog by remember { mutableStateOf(false) }
     var showSiteManagerPage by remember { mutableStateOf(false) }
     var showSiteAddDialog by remember { mutableStateOf(false) }
@@ -297,16 +317,14 @@ fun CheeseApp(store: DashboardStore) {
     }
 
     val subtitle = when {
-        inAppBrowserUrl != null -> "内置浏览器 · 站点签到与网页浏览"
         showPlaygroundPage -> "当前页：演练场 · 选令牌与模型对话"
         showAboutPage -> "当前页：关于作者与交流群"
         showSiteManagerPage -> "当前页：中转站管理 · 添加与切换"
         else -> pageSubtitles.getOrElse(pagerState.currentPage) { pageSubtitles[0] }
     }
 
-    BackHandler(enabled = inAppBrowserUrl != null || showAboutPage || showPlaygroundPage || showSetupConfirm || showSiteManagerPage) {
+    BackHandler(enabled = showAboutPage || showPlaygroundPage || showSetupConfirm || showSiteManagerPage) {
         when {
-            inAppBrowserUrl != null -> inAppBrowserUrl = null
             showSetupConfirm -> {
                 showSetupConfirm = false
                 credentialFromSetup = false
@@ -341,18 +359,17 @@ fun CheeseApp(store: DashboardStore) {
                     Column(modifier = Modifier.fillMaxSize()) {
                         if (!inSetupGate) {
                         SmallTopAppBar(
-                            title = if (inAppBrowserUrl != null) "站点网页" else store.activeSiteTitle,
+                            title = store.activeSiteTitle,
                             subtitle = subtitle,
                             color = Color.Transparent,
                             navigationIcon = {
-                                if (inAppBrowserUrl != null || showAboutPage || showPlaygroundPage || showSiteManagerPage) {
+                                if (showAboutPage || showPlaygroundPage || showSiteManagerPage) {
                                     Box(
                                         modifier = Modifier
                                             .padding(start = 6.dp)
                                             .size(40.dp)
                                             .clip(CircleShape)
                                             .clickable {
-                                                inAppBrowserUrl = null
                                                 showPlaygroundPage = false
                                                 showAboutPage = false
                                                 showSiteManagerPage = false
@@ -392,14 +409,7 @@ fun CheeseApp(store: DashboardStore) {
                         }
 
                         Box(modifier = Modifier.weight(1f)) {
-                            if (inAppBrowserUrl != null) {
-                                InAppBrowserPage(
-                                    url = inAppBrowserUrl!!,
-                                    baseUrl = store.baseUrl,
-                                    onNavigate = { inAppBrowserUrl = it },
-                                    onClose = { inAppBrowserUrl = null },
-                                )
-                            } else if (inSetupGate) {
+                            if (inSetupGate) {
                                 SetupGateContent(
                                     store = store,
                                     showConfirm = showSetupConfirm,
@@ -494,8 +504,14 @@ fun CheeseApp(store: DashboardStore) {
                                             onAddSite = { showSiteAddDialog = true },
                                             onManageSites = { showSiteManagerPage = true },
                                             onBindSite = { siteToBindPat = it },
-                                            onOpenSiteCheckin = { siteBase ->
-                                                inAppBrowserUrl = siteBase.trim().trimEnd('/') + "/profile"
+                                            onOpenSiteCheckin = { site ->
+                                                val cleanSite = site.baseUrl.trim().trimEnd('/')
+                                                browserSession = BrowserSession(
+                                                    siteUrl = cleanSite,
+                                                    siteTitle = site.title,
+                                                    initialUrl = "$cleanSite/profile",
+                                                    sessionKey = System.currentTimeMillis(),
+                                                )
                                             },
                                         )
                                         "models" -> ModelsPage(
@@ -571,7 +587,7 @@ fun CheeseApp(store: DashboardStore) {
                         }
                     }
 
-                    if (inAppBrowserUrl == null && !showPlaygroundPage && !showSiteManagerPage && !inSetupGate) {
+                    if (!showPlaygroundPage && !showSiteManagerPage && !inSetupGate) {
                     GlassBottomBar(
                         items = navItems,
                         selectedIndex = pagerState.currentPage.coerceIn(0, navItems.size - 1),
@@ -594,6 +610,80 @@ fun CheeseApp(store: DashboardStore) {
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth(),
                     )
+                    }
+
+                    AnimatedVisibility(
+                        visible = browserSession != null,
+                        modifier = Modifier.fillMaxSize(),
+                        enter = slideInHorizontally(
+                            initialOffsetX = { fullWidth -> fullWidth },
+                            animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
+                        ) + fadeIn(animationSpec = tween(durationMillis = 200)),
+                        exit = slideOutHorizontally(
+                            targetOffsetX = { fullWidth -> fullWidth },
+                            animationSpec = tween(durationMillis = 260, easing = FastOutLinearInEasing),
+                        ) + fadeOut(animationSpec = tween(durationMillis = 200)),
+                    ) {
+                        val session = browserSession ?: lastBrowserSession
+                        if (session != null) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(MiuixTheme.colorScheme.surface),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .statusBarsPadding()
+                                        .height(54.dp)
+                                        .padding(horizontal = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .clip(CircleShape)
+                                            .clickable { browserSession = null },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(imageVector = MiuixIcons.Back, contentDescription = "返回")
+                                    }
+                                    Spacer(Modifier.width(6.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            "站点网页 · ${session.siteTitle}",
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MiuixTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            "仅在本站 ${session.siteUrl.removePrefix("https://").removePrefix("http://").trimEnd('/')} 内浏览",
+                                            fontSize = 10.sp,
+                                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    TextButton(
+                                        text = "关闭",
+                                        onClick = { browserSession = null },
+                                        minHeight = 32.dp,
+                                        insideMargin = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    )
+                                }
+                                Box(modifier = Modifier.weight(1f)) {
+                                    key(session.sessionKey) {
+                                        InAppBrowserPage(
+                                            url = session.initialUrl,
+                                            baseUrl = session.siteUrl,
+                                            onClose = { browserSession = null },
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     // Miuix popup host renders OverlayDialog / dropdown states from Scaffold's Local lists.

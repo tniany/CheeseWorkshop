@@ -146,7 +146,7 @@ fun OverviewPage(
     onAddSite: () -> Unit,
     onManageSites: () -> Unit,
     onBindSite: (SiteAccount) -> Unit,
-    onOpenSiteCheckin: (String) -> Unit,
+    onOpenSiteCheckin: (SiteAccount) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var selectedScope by remember { mutableStateOf("ALL") }
@@ -294,7 +294,7 @@ fun OverviewPage(
                 onSwitchWorkspace = { onSwitchWorkspace(s.id) },
                 onFocusDetail = { selectedScope = s.id },
                 onShowAll = { selectedScope = "ALL" },
-                onCheckin = { onOpenSiteCheckin(s.baseUrl) },
+                onCheckin = { onOpenSiteCheckin(s) },
             )
         }
 
@@ -321,7 +321,7 @@ fun OverviewPage(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            TextButton(minHeight = 28.dp, insideMargin = PaddingValues(horizontal = 6.dp, vertical = 3.dp), text = "签到", onClick = { onOpenSiteCheckin(s.baseUrl) })
+                            TextButton(minHeight = 28.dp, insideMargin = PaddingValues(horizontal = 6.dp, vertical = 3.dp), text = "签到", onClick = { onOpenSiteCheckin(s) })
                             TextButton(minHeight = 28.dp, insideMargin = PaddingValues(horizontal = 6.dp, vertical = 3.dp), text = "绑定 PAT", onClick = { onBindSite(s) })
                         }
                     }

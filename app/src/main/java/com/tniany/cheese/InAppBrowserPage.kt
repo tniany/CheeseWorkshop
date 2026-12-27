@@ -43,12 +43,11 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 fun InAppBrowserPage(
     url: String,
     baseUrl: String,
-    onNavigate: (String) -> Unit,
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
     var progress by remember { mutableIntStateOf(0) }
-    var currentUrl by remember(url) { mutableStateOf(url) }
+    var currentUrl by remember { mutableStateOf(url) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
     BackHandler {
@@ -168,14 +167,12 @@ fun InAppBrowserPage(
                         ) {
                             if (!startedUrl.isNullOrBlank()) {
                                 currentUrl = startedUrl
-                                onNavigate(startedUrl)
                             }
                         }
 
                         override fun onPageFinished(view: WebView?, finishedUrl: String?) {
                             if (!finishedUrl.isNullOrBlank()) {
                                 currentUrl = finishedUrl
-                                onNavigate(finishedUrl)
                             }
                         }
                     }
