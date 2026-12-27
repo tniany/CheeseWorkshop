@@ -77,6 +77,17 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
+private const val DESKTOP_USER_AGENT =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+private fun applyBrowserUserAgent(wv: WebView?, desktopMode: Boolean) {
+    if (wv == null) return
+    wv.settings.userAgentString = if (desktopMode) DESKTOP_USER_AGENT else null
+    wv.settings.loadWithOverviewMode = true
+    wv.settings.useWideViewPort = true
+    wv.reload()
+}
+
 private tailrec fun Context.findHostActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findHostActivity()
@@ -99,6 +110,7 @@ fun InAppBrowserPage(
     var currentUrl by remember { mutableStateOf(url) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var startupDismissed by remember { mutableStateOf(false) }
+    var desktopMode by remember { mutableStateOf(false) }
 
     // 兜底：最多展示 4 秒启动动画，防止个别网站回调慢导致一直停在启动页
     LaunchedEffect(Unit) {
@@ -129,7 +141,7 @@ fun InAppBrowserPage(
 
     BackHandler {
         when {
-            !startupDismissed -> startupDismissed = true
+            !startupDismissed -> onClose()
             isFullscreen -> onFullscreenChange(false)
             webViewRef?.canGoBack() == true -> webViewRef?.goBack()
             else -> onClose()
@@ -166,6 +178,15 @@ fun InAppBrowserPage(
                     )
                 }
                 PillButton(text = "刷新", onClick = { webViewRef?.reload() }, primary = false)
+                PillButton(
+                    text = if (desktopMode) "电脑 UA·已开" else "电脑 UA",
+                    onClick = {
+                        desktopMode = !desktopMode
+                        applyBrowserUserAgent(webViewRef, desktopMode)
+                        Toast.makeText(context, if (desktopMode) "已切换电脑桌面 UA 访问" else "已恢复手机默认 UA", Toast.LENGTH_SHORT).show()
+                    },
+                    primary = desktopMode,
+                )
                 PillButton(text = "全屏", onClick = { onFullscreenChange(true) }, primary = true)
                 PillButton(
                     text = "外部浏览器",
@@ -259,7 +280,6 @@ fun InAppBrowserPage(
                 visible = !startupDismissed,
                 siteTitle = siteTitle,
                 url = url,
-                onSkip = { startupDismissed = true },
                 modifier = Modifier.fillMaxSize(),
             )
 
@@ -282,6 +302,18 @@ fun InAppBrowserPage(
                         }
                         .padding(horizontal = 10.dp, vertical = 6.dp)
                     Text("后退", fontSize = 11.sp, color = Color.White, modifier = itemModifier)
+                    Text(
+                        if (desktopMode) "手机UA" else "电脑UA",
+                        fontSize = 11.sp,
+                        color = Color.White,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable {
+                                desktopMode = !desktopMode
+                                applyBrowserUserAgent(webViewRef, desktopMode)
+                            }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
                     Text(
                         "退出全屏",
                         fontSize = 11.sp,
@@ -325,7 +357,6 @@ private fun StartupOverlayHost(
     visible: Boolean,
     siteTitle: String,
     url: String,
-    onSkip: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     AnimatedVisibility(
@@ -333,7 +364,7 @@ private fun StartupOverlayHost(
         modifier = modifier,
         exit = fadeOut(animationSpec = tween(durationMillis = 320)),
     ) {
-        StartupOverlayBody(siteTitle = siteTitle, url = url, onSkip = onSkip)
+        StartupOverlayBody(siteTitle = siteTitle, url = url)
     }
 }
 
@@ -341,7 +372,6 @@ private fun StartupOverlayHost(
 private fun StartupOverlayBody(
     siteTitle: String,
     url: String,
-    onSkip: () -> Unit,
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "startup")
     val rotationAngle by infiniteTransition.animateFloat(
@@ -418,13 +448,6 @@ private fun StartupOverlayBody(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = 36.dp),
-            )
-            Spacer(Modifier.height(18.dp))
-            TextButton(
-                text = "跳过动画，立即查看网页",
-                onClick = onSkip,
-                minHeight = 30.dp,
-                insideMargin = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
             )
         }
     }
