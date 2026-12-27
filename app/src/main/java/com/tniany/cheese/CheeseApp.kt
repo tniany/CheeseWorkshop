@@ -494,6 +494,9 @@ fun CheeseApp(store: DashboardStore) {
                                             onAddSite = { showSiteAddDialog = true },
                                             onManageSites = { showSiteManagerPage = true },
                                             onBindSite = { siteToBindPat = it },
+                                            onOpenSiteCheckin = { siteBase ->
+                                                inAppBrowserUrl = siteBase.trim().trimEnd('/') + "/billing/checkin"
+                                            },
                                         )
                                         "models" -> ModelsPage(
                                             store = store,
@@ -558,9 +561,6 @@ fun CheeseApp(store: DashboardStore) {
                                             onOpenPatGuide = { showPatGuide = true },
                                             onOpenClear = { showClearConfirm = true },
                                             onOpenSite = { openBrowser(context, store.baseUrl) },
-                                            onOpenCheckinBrowser = {
-                                                inAppBrowserUrl = store.baseUrl.trim().trimEnd('/') + "/billing/checkin"
-                                            },
                                             onOpenSiteSwitch = { showSiteSwitchDialog = true },
                                             onOpenSiteManager = { showSiteManagerPage = true },
                                             onAddSite = { showSiteAddDialog = true },
@@ -2086,7 +2086,6 @@ private fun MinePage(
     onOpenPatGuide: () -> Unit,
     onOpenClear: () -> Unit,
     onOpenSite: () -> Unit,
-    onOpenCheckinBrowser: () -> Unit,
     onOpenSiteSwitch: () -> Unit,
     onOpenSiteManager: () -> Unit,
     onAddSite: () -> Unit,
@@ -2251,13 +2250,6 @@ private fun MinePage(
                     summary = "3 步解锁日志、趋势与 Key 管理",
                     insideMargin = PaddingValues(vertical = 12.dp),
                     onClick = onOpenPatGuide,
-                )
-                HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                BasicComponent(
-                    title = "内置浏览器签到",
-                    summary = "在 App 内置浏览器打开当前中转站签到页，登录后点击签到领额度",
-                    insideMargin = PaddingValues(vertical = 12.dp),
-                    onClick = onOpenCheckinBrowser,
                 )
                 HorizontalDivider(Modifier.padding(vertical = 4.dp))
                 BasicComponent(
