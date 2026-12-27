@@ -159,6 +159,7 @@ fun CheeseApp(store: DashboardStore) {
     var showPatGuide by remember { mutableStateOf(false) }
     var showSiteDialog by remember { mutableStateOf(false) }
     var browserSession by remember { mutableStateOf<BrowserSession?>(null) }
+    var browserFullscreen by remember { mutableStateOf(false) }
     var lastBrowserSession by remember { mutableStateOf<BrowserSession?>(null) }
     LaunchedEffect(browserSession) {
         if (browserSession != null) lastBrowserSession = browserSession
@@ -506,6 +507,7 @@ fun CheeseApp(store: DashboardStore) {
                                             onBindSite = { siteToBindPat = it },
                                             onOpenSiteCheckin = { site ->
                                                 val cleanSite = site.baseUrl.trim().trimEnd('/')
+                                                browserFullscreen = false
                                                 browserSession = BrowserSession(
                                                     siteUrl = cleanSite,
                                                     siteTitle = site.title,
@@ -618,11 +620,11 @@ fun CheeseApp(store: DashboardStore) {
                         enter = slideInHorizontally(
                             initialOffsetX = { fullWidth -> fullWidth },
                             animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
-                        ) + fadeIn(animationSpec = tween(durationMillis = 200)),
+                        ),
                         exit = slideOutHorizontally(
                             targetOffsetX = { fullWidth -> fullWidth },
                             animationSpec = tween(durationMillis = 260, easing = FastOutLinearInEasing),
-                        ) + fadeOut(animationSpec = tween(durationMillis = 200)),
+                        ),
                     ) {
                         val session = browserSession ?: lastBrowserSession
                         if (session != null) {
@@ -631,53 +633,64 @@ fun CheeseApp(store: DashboardStore) {
                                     .fillMaxSize()
                                     .background(MiuixTheme.colorScheme.surface),
                             ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .statusBarsPadding()
-                                        .height(54.dp)
-                                        .padding(horizontal = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Box(
+                                if (!browserFullscreen) {
+                                    Row(
                                         modifier = Modifier
-                                            .size(40.dp)
-                                            .clip(CircleShape)
-                                            .clickable { browserSession = null },
-                                        contentAlignment = Alignment.Center,
+                                            .fillMaxWidth()
+                                            .statusBarsPadding()
+                                            .height(50.dp)
+                                            .padding(horizontal = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Icon(imageVector = MiuixIcons.Back, contentDescription = "返回")
-                                    }
-                                    Spacer(Modifier.width(6.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            "站点网页 · ${session.siteTitle}",
-                                            fontSize = 15.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MiuixTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
+                                        Box(
+                                            modifier = Modifier
+                                                .size(38.dp)
+                                                .clip(CircleShape)
+                                                .clickable { browserSession = null },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(imageVector = MiuixIcons.Back, contentDescription = "返回")
+                                        }
+                                        Spacer(Modifier.width(4.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                "站点网页 · ${session.siteTitle}",
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MiuixTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                session.siteUrl.removePrefix("https://").removePrefix("http://").trimEnd('/'),
+                                                fontSize = 10.sp,
+                                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        TextButton(
+                                            text = "全屏",
+                                            onClick = { browserFullscreen = true },
+                                            minHeight = 32.dp,
+                                            insideMargin = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                         )
-                                        Text(
-                                            "仅在本站 ${session.siteUrl.removePrefix("https://").removePrefix("http://").trimEnd('/')} 内浏览",
-                                            fontSize = 10.sp,
-                                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
+                                        TextButton(
+                                            text = "关闭",
+                                            onClick = { browserSession = null },
+                                            minHeight = 32.dp,
+                                            insideMargin = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                         )
                                     }
-                                    TextButton(
-                                        text = "关闭",
-                                        onClick = { browserSession = null },
-                                        minHeight = 32.dp,
-                                        insideMargin = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                    )
                                 }
                                 Box(modifier = Modifier.weight(1f)) {
                                     key(session.sessionKey) {
                                         InAppBrowserPage(
                                             url = session.initialUrl,
                                             baseUrl = session.siteUrl,
+                                            siteTitle = session.siteTitle,
+                                            isFullscreen = browserFullscreen,
+                                            onFullscreenChange = { browserFullscreen = it },
                                             onClose = { browserSession = null },
                                         )
                                     }

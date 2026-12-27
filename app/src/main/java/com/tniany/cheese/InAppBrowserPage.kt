@@ -1,8 +1,12 @@
 package com.tniany.cheese
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
+import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
@@ -11,51 +15,124 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+private tailrec fun Context.findHostActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findHostActivity()
+    else -> null
+}
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun InAppBrowserPage(
     url: String,
     baseUrl: String,
+    siteTitle: String,
+    isFullscreen: Boolean,
+    onFullscreenChange: (Boolean) -> Unit,
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
     var progress by remember { mutableIntStateOf(0) }
     var currentUrl by remember { mutableStateOf(url) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var startupDismissed by remember { mutableStateOf(false) }
+
+    // 兜底：最多展示 4 秒启动动画，防止个别网站回调慢导致一直停在启动页
+    LaunchedEffect(Unit) {
+        delay(4000L)
+        startupDismissed = true
+    }
+
+    // 全屏时隐藏系统状态栏与底部导航栏，退出或关闭时恢复
+    LaunchedEffect(isFullscreen) {
+        val activity = context.findHostActivity() ?: return@LaunchedEffect
+        val controller = WindowCompat.getInsetsController(activity.window, view)
+        if (isFullscreen) {
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            val activity = context.findHostActivity()
+            if (activity != null) {
+                WindowCompat.getInsetsController(activity.window, view)
+                    .show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
 
     BackHandler {
-        val wv = webViewRef
-        if (wv != null && wv.canGoBack()) {
-            wv.goBack()
-        } else {
-            onClose()
+        when {
+            !startupDismissed -> startupDismissed = true
+            isFullscreen -> onFullscreenChange(false)
+            webViewRef?.canGoBack() == true -> webViewRef?.goBack()
+            else -> onClose()
         }
     }
 
@@ -72,26 +149,24 @@ fun InAppBrowserPage(
             .fillMaxSize()
             .background(MiuixTheme.colorScheme.surface),
     ) {
-        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+        if (!isFullscreen) {
             Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 5.dp)
+                    .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 shortcuts.forEach { (label, target) ->
                     PillButton(
                         text = label,
-                        onClick = {
-                            currentUrl = target
-                            webViewRef?.loadUrl(target)
-                        },
+                        onClick = { webViewRef?.loadUrl(target) },
                         primary = currentUrl.trimEnd('/') == target.trimEnd('/'),
                     )
                 }
-                PillButton(
-                    text = "刷新",
-                    onClick = { webViewRef?.reload() },
-                    primary = false,
-                )
+                PillButton(text = "刷新", onClick = { webViewRef?.reload() }, primary = false)
+                PillButton(text = "全屏", onClick = { onFullscreenChange(true) }, primary = true)
                 PillButton(
                     text = "外部浏览器",
                     onClick = {
@@ -104,91 +179,130 @@ fun InAppBrowserPage(
                     primary = false,
                 )
             }
-            Text(
-                currentUrl,
-                fontSize = 10.sp,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-            Text(
-                "首次打开需在网页内登录站点账号，登录状态会保存在内置浏览器中；网页内点「签到」即可领取额度",
-                fontSize = 10.sp,
-                color = MiuixTheme.colorScheme.primary,
-                maxLines = 2,
-                modifier = Modifier.padding(top = 2.dp),
-            )
+            if (progress in 1..99) {
+                LinearProgressIndicator(
+                    progress = progress / 100f,
+                    modifier = Modifier.fillMaxWidth().height(2.dp),
+                )
+            }
         }
 
-        if (progress in 1..99) {
-            LinearProgressIndicator(
-                progress = progress / 100f,
-                modifier = Modifier.fillMaxWidth().height(3.dp),
-            )
-        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .background(MiuixTheme.colorScheme.surface),
+        ) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        setBackgroundColor(AndroidColor.TRANSPARENT)
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.databaseEnabled = true
+                        settings.builtInZoomControls = true
+                        settings.displayZoomControls = false
+                        settings.loadWithOverviewMode = true
+                        settings.useWideViewPort = true
+                        settings.mediaPlaybackRequiresUserGesture = false
+                        val cm = CookieManager.getInstance()
+                        cm.setAcceptCookie(true)
+                        cm.setAcceptThirdPartyCookies(this, true)
 
-        AndroidView(
-            modifier = Modifier.fillMaxWidth().weight(1f),
-            factory = { ctx ->
-                WebView(ctx).apply {
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true
-                    settings.databaseEnabled = true
-                    settings.builtInZoomControls = true
-                    settings.displayZoomControls = false
-                    settings.loadWithOverviewMode = true
-                    settings.useWideViewPort = true
-                    settings.mediaPlaybackRequiresUserGesture = false
-                    val cm = CookieManager.getInstance()
-                    cm.setAcceptCookie(true)
-                    cm.setAcceptThirdPartyCookies(this, true)
-
-                    webViewClient = object : WebViewClient() {
-                        override fun shouldOverrideUrlLoading(
-                            view: WebView,
-                            request: WebResourceRequest,
-                        ): Boolean {
-                            val u = request.url.toString()
-                            return if (u.startsWith("http://") || u.startsWith("https://")) {
-                                false
-                            } else {
-                                runCatching {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, request.url))
+                        webViewClient = object : WebViewClient() {
+                            override fun shouldOverrideUrlLoading(
+                                view: WebView,
+                                request: WebResourceRequest,
+                            ): Boolean {
+                                val u = request.url.toString()
+                                return if (u.startsWith("http://") || u.startsWith("https://")) {
+                                    false
+                                } else {
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, request.url))
+                                    }
+                                    true
                                 }
-                                true
                             }
-                        }
 
-                        override fun onPageStarted(
-                            view: WebView?,
-                            startedUrl: String?,
-                            favicon: android.graphics.Bitmap?,
-                        ) {
-                            if (!startedUrl.isNullOrBlank()) {
-                                currentUrl = startedUrl
+                            override fun onPageCommitVisible(view: WebView?, committedUrl: String?) {
+                                startupDismissed = true
                             }
-                        }
 
-                        override fun onPageFinished(view: WebView?, finishedUrl: String?) {
-                            if (!finishedUrl.isNullOrBlank()) {
-                                currentUrl = finishedUrl
+                            override fun onPageStarted(
+                                view: WebView?,
+                                startedUrl: String?,
+                                favicon: android.graphics.Bitmap?,
+                            ) {
+                                if (!startedUrl.isNullOrBlank()) currentUrl = startedUrl
+                            }
+
+                            override fun onPageFinished(view: WebView?, finishedUrl: String?) {
+                                if (!finishedUrl.isNullOrBlank()) currentUrl = finishedUrl
+                                startupDismissed = true
                             }
                         }
-                    }
-                    webChromeClient = object : WebChromeClient() {
-                        override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                            progress = newProgress
+                        webChromeClient = object : WebChromeClient() {
+                            override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                                progress = newProgress
+                            }
                         }
+                        loadUrl(url)
+                        webViewRef = this
                     }
-                    loadUrl(url)
-                    webViewRef = this
+                },
+                update = { _ -> },
+            )
+
+            StartupOverlayHost(
+                visible = !startupDismissed,
+                siteTitle = siteTitle,
+                url = url,
+                onSkip = { startupDismissed = true },
+                modifier = Modifier.fillMaxSize(),
+            )
+
+            // 全屏模式下的轻量悬浮控制条（不挡主要内容）
+            if (isFullscreen) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(12.dp)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(Color(0x99000000))
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    val itemModifier = Modifier
+                        .clip(CircleShape)
+                        .clickable {
+                            if (webViewRef?.canGoBack() == true) webViewRef?.goBack()
+                        }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                    Text("后退", fontSize = 11.sp, color = Color.White, modifier = itemModifier)
+                    Text(
+                        "退出全屏",
+                        fontSize = 11.sp,
+                        color = Color.White,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable { onFullscreenChange(false) }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
+                    Text(
+                        "关闭",
+                        fontSize = 11.sp,
+                        color = Color.White,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable { onClose() }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
                 }
-            },
-            update = { _ ->
-                // URL 切换统一通过快捷入口 loadUrl，避免重组时重复加载打断用户操作
-            },
-        )
+            }
+        }
 
         DisposableEffect(Unit) {
             onDispose {
@@ -200,6 +314,118 @@ fun InAppBrowserPage(
                 }
                 webViewRef = null
             }
+        }
+    }
+}
+
+
+
+@Composable
+private fun StartupOverlayHost(
+    visible: Boolean,
+    siteTitle: String,
+    url: String,
+    onSkip: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        exit = fadeOut(animationSpec = tween(durationMillis = 320)),
+    ) {
+        StartupOverlayBody(siteTitle = siteTitle, url = url, onSkip = onSkip)
+    }
+}
+
+@Composable
+private fun StartupOverlayBody(
+    siteTitle: String,
+    url: String,
+    onSkip: () -> Unit,
+) {
+    val infiniteTransition = rememberInfiniteTransition(label = "startup")
+    val rotationAngle by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(animation = tween(1100, easing = LinearEasing)),
+        label = "angle",
+    )
+    val pulseScale by infiniteTransition.animateFloat(
+        initialValue = 0.92f,
+        targetValue = 1.06f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "pulse",
+    )
+    val arcColor = MiuixTheme.colorScheme.primary
+
+    Box(
+        modifier = Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Box(
+                modifier = Modifier.size(92.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(
+                    painter = painterResource(id = R.mipmap.app_icon),
+                    contentDescription = null,
+                    modifier = Modifier
+                        .size(62.dp)
+                        .graphicsLayer {
+                            scaleX = pulseScale
+                            scaleY = pulseScale
+                        }
+                        .clip(RoundedCornerShape(16.dp)),
+                )
+                Canvas(modifier = Modifier.size(92.dp)) {
+                    val stroke = 4.dp.toPx()
+                    drawArc(
+                        color = arcColor,
+                        startAngle = rotationAngle,
+                        sweepAngle = 105f,
+                        useCenter = false,
+                        topLeft = Offset(stroke / 2, stroke / 2),
+                        size = Size(size.width - stroke, size.height - stroke),
+                        style = Stroke(width = stroke, cap = StrokeCap.Round),
+                    )
+                }
+            }
+            Spacer(Modifier.height(22.dp))
+            Text(
+                "正在启动内置浏览器…",
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                color = MiuixTheme.colorScheme.onSurface,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "正在打开「$siteTitle」签到页",
+                fontSize = 12.sp,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                url,
+                fontSize = 11.sp,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 36.dp),
+            )
+            Spacer(Modifier.height(18.dp))
+            TextButton(
+                text = "跳过动画，立即查看网页",
+                onClick = onSkip,
+                minHeight = 30.dp,
+                insideMargin = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            )
         }
     }
 }
