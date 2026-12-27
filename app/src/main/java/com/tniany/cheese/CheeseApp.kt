@@ -141,6 +141,56 @@ fun CheeseApp(store: DashboardStore) {
     var tokenToDelete by remember { mutableStateOf<ApiToken?>(null) }
     var selectedLog by remember { mutableStateOf<LogEntry?>(null) }
 
+    var updateRelease by remember { mutableStateOf<AppRelease?>(null) }
+    var updateChecking by remember { mutableStateOf(false) }
+    var updateStatusText by remember { mutableStateOf("尚未检查（启动后自动检查）") }
+    var showUpdateDialog by remember { mutableStateOf(false) }
+    var updateDownloading by remember { mutableStateOf(false) }
+    var updateProgress by remember { mutableStateOf(0f) }
+    var updateError by remember { mutableStateOf<String?>(null) }
+    var updateDownloadedFile by remember { mutableStateOf<File?>(null) }
+
+    fun runUpdateCheck(manual: Boolean) {
+        if (updateChecking) return
+        updateChecking = true
+        if (manual) updateStatusText = "正在连接 GitHub 检查更新…"
+        scope.launch {
+            runCatching { UpdateChecker.checkLatest() }
+                .onSuccess { rel ->
+                    updateChecking = false
+                    val timeLabel = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date())
+                    if (rel.isNewer) {
+                        updateStatusText = "发现新版本 v${rel.versionName}（$timeLabel）"
+                        if (updateRelease?.tag != rel.tag || !showUpdateDialog) {
+                            updateDownloadedFile = null
+                            updateProgress = 0f
+                            updateError = null
+                        }
+                        updateRelease = rel
+                        showUpdateDialog = true
+                    } else {
+                        updateStatusText = "已是最新版本 v${BuildConfig.VERSION_NAME}（$timeLabel）"
+                        if (manual) {
+                            Toast.makeText(context, "当前已是最新版本 v${BuildConfig.VERSION_NAME}", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+                .onFailure { e ->
+                    updateChecking = false
+                    val msg = e.message ?: "网络异常"
+                    updateStatusText = "检查失败：$msg"
+                    if (manual) {
+                        Toast.makeText(context, "检查更新失败：$msg", Toast.LENGTH_LONG).show()
+                    }
+                }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        delay(1800)
+        runUpdateCheck(manual = false)
+    }
+
     val logsListState = rememberLazyListState()
 
     val navItems = remember(store.multiSiteEnabled) {
@@ -358,6 +408,9 @@ fun CheeseApp(store: DashboardStore) {
                                         clipboard.setText(AnnotatedString(text))
                                         store.notifyAction("已复制$label：$text")
                                     },
+                                    updateChecking = updateChecking,
+                                    updateStatusText = updateStatusText,
+                                    onCheckUpdate = { runUpdateCheck(manual = true) },
                                 )
                             } else if (showSiteManagerPage) {
                                 SiteManagerPage(
@@ -656,6 +709,46 @@ fun CheeseApp(store: DashboardStore) {
                         entry = selectedLog,
                         site = store.site,
                         onDismiss = { selectedLog = null },
+                    )
+
+                    AppUpdateDialog(
+                        show = showUpdateDialog && updateRelease != null,
+                        release = updateRelease,
+                        downloading = updateDownloading,
+                        progress = updateProgress,
+                        downloadedFile = updateDownloadedFile,
+                        error = updateError,
+                        onDismiss = { if (!updateDownloading) showUpdateDialog = false },
+                        onDownload = {
+                            val rel = updateRelease ?: return@AppUpdateDialog
+                            if (updateDownloading) return@AppUpdateDialog
+                            if (updateDownloadedFile?.exists() == true) {
+                                val ok = UpdateChecker.installApk(context, updateDownloadedFile!!)
+                                if (!ok) openBrowser(context, rel.pageUrl)
+                            } else {
+                                updateDownloading = true
+                                updateError = null
+                                updateProgress = 0f
+                                scope.launch {
+                                    runCatching {
+                                        UpdateChecker.downloadApk(context, rel) { p -> updateProgress = p }
+                                    }.onSuccess { file ->
+                                        updateDownloadedFile = file
+                                        val ok = UpdateChecker.installApk(context, file)
+                                        if (!ok) {
+                                            openBrowser(context, rel.pageUrl)
+                                            Toast.makeText(context, "未找到可用安装器，已打开发布页", Toast.LENGTH_LONG).show()
+                                        }
+                                    }.onFailure { e ->
+                                        updateError = e.message ?: "安装包下载失败"
+                                    }
+                                    updateDownloading = false
+                                }
+                            }
+                        },
+                        onOpenPage = {
+                            updateRelease?.let { openBrowser(context, it.pageUrl) }
+                        },
                     )
 
                     OverlayDialog(
@@ -2104,7 +2197,11 @@ private fun AboutPage(
     store: DashboardStore,
     contentPadding: PaddingValues,
     onCopy: (String, String) -> Unit,
+    updateChecking: Boolean,
+    updateStatusText: String,
+    onCheckUpdate: () -> Unit,
 ) {
+    val context = LocalContext.current
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
@@ -2134,7 +2231,7 @@ private fun AboutPage(
                         Text("小老鼠的奶酪工坊", fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            "v1.5.2 · 小老鼠公益站个人面板",
+                            "v${BuildConfig.VERSION_NAME} · 小老鼠中转站个人面板",
                             fontSize = 12.sp,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             maxLines = 1,
@@ -2225,6 +2322,52 @@ private fun AboutPage(
 
         item {
             GlassCard {
+                CardTitle(title = "开源仓库与更新")
+                Spacer(Modifier.height(10.dp))
+                InfoRow("仓库名称", "tniany/CheeseWorkshop")
+                InfoRow("仓库地址", UpdateChecker.REPO_URL, maxValueLines = 2)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    updateStatusText,
+                    fontSize = 12.sp,
+                    color = if (updateStatusText.startsWith("发现新版本")) MiuixTheme.colorScheme.primary
+                    else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PillButton(
+                        text = "打开 GitHub 仓库",
+                        onClick = { openBrowser(context, UpdateChecker.REPO_URL) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    PillButton(
+                        text = if (updateChecking) "检查中…" else "检查更新",
+                        onClick = onCheckUpdate,
+                        enabled = !updateChecking,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PillButton(
+                        text = "复制仓库地址",
+                        onClick = { onCopy(UpdateChecker.REPO_URL, "仓库地址") },
+                        primary = false,
+                        modifier = Modifier.weight(1f),
+                    )
+                    PillButton(
+                        text = "查看历史版本",
+                        onClick = { openBrowser(context, "${UpdateChecker.REPO_URL}/releases") },
+                        primary = false,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+
+        item {
+            GlassCard {
+                InfoRow("当前版本", "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
                 InfoRow("站点", store.site.systemName)
                 InfoRow("接口地址", store.baseUrl.removeSuffix("/"))
                 InfoRow("UI 框架", "Miuix 0.9.4 + 液态玻璃组件")
@@ -2980,5 +3123,122 @@ private fun GroupInfoBlock(
             primary = false,
             modifier = Modifier.weight(1f),
         )
+    }
+}
+
+@Composable
+private fun AppUpdateDialog(
+    show: Boolean,
+    release: AppRelease?,
+    downloading: Boolean,
+    progress: Float,
+    downloadedFile: File?,
+    error: String?,
+    onDismiss: () -> Unit,
+    onDownload: () -> Unit,
+    onOpenPage: () -> Unit,
+) {
+    val rel = release ?: return
+    OverlayDialog(
+        renderInRootScaffold = false,
+        show = show,
+        title = "发现新版本 v${rel.versionName}",
+        summary = "当前版本 v${BuildConfig.VERSION_NAME} · ${rel.title}" +
+            (if (rel.publishedAt.isNotBlank()) "（${rel.publishedAt}）" else ""),
+        onDismissRequest = onDismiss,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 220.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.5f))
+                    .padding(12.dp),
+            ) {
+                Text(
+                    rel.notes.ifBlank { "暂无更新说明" },
+                    fontSize = 12.sp,
+                    lineHeight = 19.sp,
+                    color = MiuixTheme.colorScheme.onSurface,
+                )
+            }
+
+            if (downloading || downloadedFile != null) {
+                LinearProgressIndicator(
+                    progress = if (downloadedFile != null) 1f else progress.coerceIn(0.02f, 1f),
+                    modifier = Modifier.fillMaxWidth().height(5.dp),
+                )
+                Text(
+                    if (downloadedFile != null) "安装包已下载完成，点击下方按钮即可安装"
+                    else "正在下载安装包… ${(progress * 100).roundToInt()}%",
+                    fontSize = 12.sp,
+                    color = MiuixTheme.colorScheme.primary,
+                )
+            }
+
+            if (error != null) {
+                Text(
+                    "下载失败：$error",
+                    fontSize = 12.sp,
+                    color = Color(0xFFEF4444),
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+
+            if (rel.apkUrl == null) {
+                Text(
+                    "该版本未附带 APK 附件，可点击下方「网页下载」前往 GitHub 发布页下载。",
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Button(
+                    minHeight = 36.dp, minWidth = 52.dp,
+                    insideMargin = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                    onClick = onOpenPage,
+                    enabled = !downloading,
+                    modifier = Modifier.weight(1f),
+                ) { Text("网页下载", fontSize = 13.sp) }
+
+                Button(
+                    minHeight = 36.dp, minWidth = 52.dp,
+                    insideMargin = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                    onClick = { if (rel.apkUrl != null) onDownload() else onOpenPage() },
+                    enabled = !downloading,
+                    colors = ButtonDefaults.buttonColorsPrimary(),
+                    modifier = Modifier.weight(1.3f),
+                ) {
+                    Text(
+                        when {
+                            downloadedFile != null -> "立即安装"
+                            downloading -> "下载中…"
+                            rel.apkUrl != null -> "立即更新"
+                            else -> "去下载"
+                        },
+                        fontSize = 13.sp,
+                    )
+                }
+            }
+
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                TextButton(
+                    text = if (downloading) "后台下载中…" else "暂不更新",
+                    onClick = onDismiss,
+                    enabled = !downloading,
+                    minHeight = 28.dp,
+                    insideMargin = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
+                )
+            }
+        }
     }
 }

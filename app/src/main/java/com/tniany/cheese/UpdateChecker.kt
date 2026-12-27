@@ -1,0 +1,206 @@
+package com.tniany.cheese
+
+import android.content.Context
+import android.content.Intent
+import androidx.core.content.FileProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+
+data class AppRelease(
+    val tag: String,
+    val versionName: String,
+    val title: String,
+    val notes: String,
+    val pageUrl: String,
+    val apkUrl: String?,
+    val publishedAt: String,
+    val isNewer: Boolean,
+)
+
+object UpdateChecker {
+    const val REPO_URL = "https://github.com/tniany/CheeseWorkshop"
+    private const val API_LATEST_RELEASE = "https://api.github.com/repos/tniany/CheeseWorkshop/releases/latest"
+    private const val API_TAGS = "https://api.github.com/repos/tniany/CheeseWorkshop/tags?per_page=1"
+
+    suspend fun checkLatest(): AppRelease = withContext(Dispatchers.IO) {
+        val conn = openConnection(API_LATEST_RELEASE)
+        try {
+            val code = conn.responseCode
+            val text = readBody(conn, code)
+            when {
+                code in 200..299 -> {
+                    val json = JSONObject(text)
+                    val tag = json.optString("tag_name").trim()
+                    if (tag.isBlank()) throw ApiException("GitHub 返回的版本标签为空")
+                    val version = cleanVersion(tag)
+                    val assets = json.optJSONArray("assets")
+                    var apkUrl: String? = null
+                    if (assets != null) {
+                        for (i in 0 until assets.length()) {
+                            val asset = assets.optJSONObject(i) ?: continue
+                            val name = asset.optString("name")
+                            if (name.endsWith(".apk", ignoreCase = true)) {
+                                apkUrl = asset.optString("browser_download_url").ifBlank { null }
+                                if (apkUrl != null) break
+                            }
+                        }
+                    }
+                    AppRelease(
+                        tag = tag,
+                        versionName = version,
+                        title = json.optString("name").ifBlank { "v$version" },
+                        notes = json.optString("body").ifBlank { "作者未填写更新说明，可前往发布页查看详情。" },
+                        pageUrl = json.optString("html_url").ifBlank { "$REPO_URL/releases/latest" },
+                        apkUrl = apkUrl,
+                        publishedAt = json.optString("published_at").take(10),
+                        isNewer = compareVersions(version, BuildConfig.VERSION_NAME) > 0,
+                    )
+                }
+                code == 404 -> checkTagsFallback()
+                code == 403 || code == 429 -> throw ApiException("GitHub 接口访问频率受限，请稍后再试或前往仓库页查看")
+                else -> throw ApiException("GitHub 接口返回 HTTP $code")
+            }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun checkTagsFallback(): AppRelease {
+        val conn = openConnection(API_TAGS)
+        try {
+            val code = conn.responseCode
+            val text = readBody(conn, code)
+            if (code !in 200..299) throw ApiException("暂未发布 Release，且获取标签失败（HTTP $code）")
+            val arr = org.json.JSONArray(text)
+            if (arr.length() == 0) {
+                return AppRelease(
+                    tag = "v${BuildConfig.VERSION_NAME}",
+                    versionName = BuildConfig.VERSION_NAME,
+                    title = "当前版本",
+                    notes = "",
+                    pageUrl = "$REPO_URL/releases",
+                    apkUrl = null,
+                    publishedAt = "",
+                    isNewer = false,
+                )
+            }
+            val tag = arr.getJSONObject(0).optString("name").trim()
+            val version = cleanVersion(tag)
+            return AppRelease(
+                tag = tag,
+                versionName = version,
+                title = "v$version",
+                notes = "作者已推送版本标签 $tag，可前往仓库发布页查看并下载安装包。",
+                pageUrl = "$REPO_URL/releases/tag/$tag",
+                apkUrl = null,
+                publishedAt = "",
+                isNewer = compareVersions(version, BuildConfig.VERSION_NAME) > 0,
+            )
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    suspend fun downloadApk(
+        context: Context,
+        release: AppRelease,
+        onProgress: (Float) -> Unit,
+    ): File = withContext(Dispatchers.IO) {
+        val apkUrl = release.apkUrl ?: throw ApiException("该版本未附带 APK 安装包，请前往发布页下载")
+        val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+        val outFile = File(dir, "CheeseWorkshop-${release.versionName}.apk")
+        if (outFile.exists() && outFile.length() > 1024 * 1024) {
+            onProgress(1f)
+            return@withContext outFile
+        }
+        val tmpFile = File(dir, "${outFile.name}.tmp")
+        val conn = URL(apkUrl).openConnection() as HttpURLConnection
+        conn.connectTimeout = 15_000
+        conn.readTimeout = 30_000
+        conn.instanceFollowRedirects = true
+        conn.setRequestProperty("User-Agent", "CheeseWorkshop-Android")
+        try {
+            conn.connect()
+            val code = conn.responseCode
+            if (code !in 200..299) throw ApiException("安装包下载失败（HTTP $code）")
+            val total = conn.contentLengthLong
+            conn.inputStream.use { input ->
+                tmpFile.outputStream().use { output ->
+                    val buffer = ByteArray(16 * 1024)
+                    var copied = 0L
+                    var lastEmit = 0L
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read <= 0) break
+                        output.write(buffer, 0, read)
+                        copied += read
+                        val now = System.currentTimeMillis()
+                        if (total > 0 && now - lastEmit > 120) {
+                            lastEmit = now
+                            onProgress((copied.toFloat() / total.toFloat()).coerceIn(0f, 0.99f))
+                        }
+                    }
+                }
+            }
+            if (outFile.exists()) outFile.delete()
+            if (!tmpFile.renameTo(outFile)) {
+                tmpFile.copyTo(outFile, overwrite = true)
+                tmpFile.delete()
+            }
+            onProgress(1f)
+            outFile
+        } catch (e: Exception) {
+            tmpFile.delete()
+            throw e
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    fun installApk(context: Context, file: File): Boolean = runCatching {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+        true
+    }.getOrDefault(false)
+
+    private fun openConnection(urlStr: String): HttpURLConnection {
+        val conn = URL(urlStr).openConnection() as HttpURLConnection
+        conn.connectTimeout = 12_000
+        conn.readTimeout = 12_000
+        conn.setRequestProperty("Accept", "application/vnd.github+json")
+        conn.setRequestProperty("User-Agent", "CheeseWorkshop-Android")
+        return conn
+    }
+
+    private fun readBody(conn: HttpURLConnection, code: Int): String {
+        val stream = if (code in 200..299) conn.inputStream else (conn.errorStream ?: conn.inputStream)
+        return stream?.bufferedReader()?.use { it.readText() } ?: ""
+    }
+
+    fun cleanVersion(raw: String): String {
+        val stripped = raw.trim().removePrefix("v").removePrefix("V")
+        val match = Regex("""\d+(?:\.\d+){0,3}""").find(stripped)
+        return match?.value ?: stripped
+    }
+
+    fun compareVersions(a: String, b: String): Int {
+        val pa = cleanVersion(a).split('.').map { it.toIntOrNull() ?: 0 }
+        val pb = cleanVersion(b).split('.').map { it.toIntOrNull() ?: 0 }
+        val n = maxOf(pa.size, pb.size)
+        for (i in 0 until n) {
+            val va = pa.getOrElse(i) { 0 }
+            val vb = pb.getOrElse(i) { 0 }
+            if (va != vb) return if (va > vb) 1 else -1
+        }
+        return 0
+    }
+}
