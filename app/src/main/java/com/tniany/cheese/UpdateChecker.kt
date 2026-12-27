@@ -26,6 +26,13 @@ object UpdateChecker {
     private const val API_LATEST_RELEASE = "https://api.github.com/repos/tniany/CheeseWorkshop/releases/latest"
     private const val API_TAGS = "https://api.github.com/repos/tniany/CheeseWorkshop/tags?per_page=1"
 
+    // 国内常用 GitHub 下载加速前缀
+    private const val MIRROR_1 = "https://ghfast.top/"
+    private const val MIRROR_2 = "https://gh-proxy.com/"
+    private const val MIRROR_3 = "https://ghproxy.net/"
+
+    val DOWNLOAD_SOURCE_LABELS = listOf("自动加速", "加速 1", "加速 2", "加速 3", "官方直连")
+
     suspend fun checkLatest(): AppRelease = withContext(Dispatchers.IO) {
         val conn = openConnection(API_LATEST_RELEASE)
         try {
@@ -108,25 +115,80 @@ object UpdateChecker {
     suspend fun downloadApk(
         context: Context,
         release: AppRelease,
+        sourceIndex: Int = 0,
+        onStatus: (String) -> Unit = {},
         onProgress: (Float) -> Unit,
     ): File = withContext(Dispatchers.IO) {
         val apkUrl = release.apkUrl ?: throw ApiException("该版本未附带 APK 安装包，请前往发布页下载")
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
         val outFile = File(dir, "CheeseWorkshop-${release.versionName}.apk")
-        if (outFile.exists() && outFile.length() > 1024 * 1024) {
+        if (outFile.exists() && outFile.length() > 1024 * 1024 && isZipFile(outFile)) {
             onProgress(1f)
             return@withContext outFile
         }
+
+        val candidates: List<Pair<String, String>> = when (sourceIndex) {
+            1 -> listOf("加速源 1 (ghfast)" to MIRROR_1 + apkUrl, "官方直连" to apkUrl)
+            2 -> listOf("加速源 2 (gh-proxy)" to MIRROR_2 + apkUrl, "官方直连" to apkUrl)
+            3 -> listOf("加速源 3 (ghproxy.net)" to MIRROR_3 + apkUrl, "官方直连" to apkUrl)
+            4 -> listOf("官方直连" to apkUrl)
+            else -> listOf(
+                "加速源 1 (ghfast)" to MIRROR_1 + apkUrl,
+                "加速源 2 (gh-proxy)" to MIRROR_2 + apkUrl,
+                "加速源 3 (ghproxy.net)" to MIRROR_3 + apkUrl,
+                "官方直连" to apkUrl,
+            )
+        }
+
         val tmpFile = File(dir, "${outFile.name}.tmp")
-        val conn = URL(apkUrl).openConnection() as HttpURLConnection
-        conn.connectTimeout = 15_000
-        conn.readTimeout = 30_000
+        var lastError: Exception? = null
+
+        for ((idx, pair) in candidates.withIndex()) {
+            val (sourceName, url) = pair
+            try {
+                onStatus(
+                    if (idx == 0) "正在通过「$sourceName」下载…"
+                    else "上一源较慢或失败，自动切换「$sourceName」…"
+                )
+                downloadSingle(url, tmpFile, onProgress)
+                if (tmpFile.length() <= 0L || !isZipFile(tmpFile)) {
+                    tmpFile.delete()
+                    throw ApiException("下载到的文件不是有效的 APK 安装包")
+                }
+                if (outFile.exists()) outFile.delete()
+                if (!tmpFile.renameTo(outFile)) {
+                    tmpFile.copyTo(outFile, overwrite = true)
+                    tmpFile.delete()
+                }
+                onProgress(1f)
+                onStatus("已通过「$sourceName」下载完成")
+                return@withContext outFile
+            } catch (e: Exception) {
+                lastError = e
+                tmpFile.delete()
+            }
+        }
+        throw ApiException("所有下载源均不可用，可切换「官方直连」或点「网页下载」 (${lastError?.message ?: "网络超时"})")
+    }
+
+    private fun isZipFile(file: File): Boolean = runCatching {
+        file.inputStream().use { input ->
+            val a = input.read()
+            val b = input.read()
+            a == 0x50 && b == 0x4B // 'P', 'K'（APK 本质是 zip 包）
+        }
+    }.getOrDefault(false)
+
+    private fun downloadSingle(urlStr: String, tmpFile: File, onProgress: (Float) -> Unit) {
+        val conn = URL(urlStr).openConnection() as HttpURLConnection
+        conn.connectTimeout = 10_000
+        conn.readTimeout = 20_000
         conn.instanceFollowRedirects = true
         conn.setRequestProperty("User-Agent", "CheeseWorkshop-Android")
         try {
             conn.connect()
             val code = conn.responseCode
-            if (code !in 200..299) throw ApiException("安装包下载失败（HTTP $code）")
+            if (code !in 200..299) throw ApiException("HTTP $code")
             val total = conn.contentLengthLong
             conn.inputStream.use { input ->
                 tmpFile.outputStream().use { output ->
@@ -146,16 +208,6 @@ object UpdateChecker {
                     }
                 }
             }
-            if (outFile.exists()) outFile.delete()
-            if (!tmpFile.renameTo(outFile)) {
-                tmpFile.copyTo(outFile, overwrite = true)
-                tmpFile.delete()
-            }
-            onProgress(1f)
-            outFile
-        } catch (e: Exception) {
-            tmpFile.delete()
-            throw e
         } finally {
             conn.disconnect()
         }

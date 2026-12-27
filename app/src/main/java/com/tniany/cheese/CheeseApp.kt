@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -155,6 +156,8 @@ fun CheeseApp(store: DashboardStore) {
     var updateProgress by remember { mutableStateOf(0f) }
     var updateError by remember { mutableStateOf<String?>(null) }
     var updateDownloadedFile by remember { mutableStateOf<File?>(null) }
+    var updateSourceIndex by remember { mutableStateOf(0) }
+    var updateDownloadHint by remember { mutableStateOf("") }
 
     fun runUpdateCheck(manual: Boolean) {
         if (updateChecking) return
@@ -725,6 +728,9 @@ fun CheeseApp(store: DashboardStore) {
                         progress = updateProgress,
                         downloadedFile = updateDownloadedFile,
                         error = updateError,
+                        sourceIndex = updateSourceIndex,
+                        downloadHint = updateDownloadHint,
+                        onSelectSource = { if (!updateDownloading) updateSourceIndex = it },
                         onDismiss = { if (!updateDownloading) showUpdateDialog = false },
                         onDownload = {
                             val rel = updateRelease ?: return@AppUpdateDialog
@@ -736,9 +742,15 @@ fun CheeseApp(store: DashboardStore) {
                                 updateDownloading = true
                                 updateError = null
                                 updateProgress = 0f
+                                updateDownloadHint = ""
                                 scope.launch {
                                     runCatching {
-                                        UpdateChecker.downloadApk(context, rel) { p -> updateProgress = p }
+                                        UpdateChecker.downloadApk(
+                                            context = context,
+                                            release = rel,
+                                            sourceIndex = updateSourceIndex,
+                                            onStatus = { updateDownloadHint = it },
+                                        ) { p -> updateProgress = p }
                                     }.onSuccess { file ->
                                         updateDownloadedFile = file
                                         val ok = UpdateChecker.installApk(context, file)
@@ -3233,6 +3245,9 @@ private fun AppUpdateDialog(
     progress: Float,
     downloadedFile: File?,
     error: String?,
+    sourceIndex: Int,
+    downloadHint: String,
+    onSelectSource: (Int) -> Unit,
     onDismiss: () -> Unit,
     onDownload: () -> Unit,
     onOpenPage: () -> Unit,
@@ -3273,10 +3288,31 @@ private fun AppUpdateDialog(
                 )
                 Text(
                     if (downloadedFile != null) "安装包已下载完成，点击下方按钮即可安装"
-                    else "正在下载安装包… ${(progress * 100).roundToInt()}%",
+                    else "正在下载安装包… ${(progress * 100).roundToInt()}%" + (if (downloadHint.isNotBlank()) "\n$downloadHint" else ""),
                     fontSize = 12.sp,
                     color = MiuixTheme.colorScheme.primary,
                 )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    "下载线路（默认自动依次尝试国内加速源）",
+                    fontSize = 11.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    UpdateChecker.DOWNLOAD_SOURCE_LABELS.forEachIndexed { idx, label ->
+                        PillButton(
+                            text = label,
+                            onClick = { onSelectSource(idx) },
+                            primary = sourceIndex == idx,
+                            enabled = !downloading,
+                        )
+                    }
+                }
             }
 
             if (error != null) {

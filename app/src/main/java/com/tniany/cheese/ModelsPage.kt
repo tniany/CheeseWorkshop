@@ -78,6 +78,8 @@ fun ModelsPage(
     var keyOnlyMode by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var gradeFilter by remember { mutableStateOf("全部") }
+    var groupFilter by remember { mutableStateOf("全部") }
+    val isBuiltinSite = store.activeSite.isBuiltin
     var sortMode by remember { mutableIntStateOf(0) }
     var selectedDetail by remember { mutableStateOf<ModelRowItem?>(null) }
 
@@ -93,8 +95,23 @@ fun ModelsPage(
         listOf("全部") + present.sortedBy { order.indexOf(it).let { idx -> if (idx < 0) 99 else idx } }
     }
 
+    LaunchedEffect(store.activeSiteId, isBuiltinSite) {
+        if (!isBuiltinSite) gradeFilter = "全部"
+    }
+
+    val groupOptions = remember(store.squareModels, store.squareGroupRatios) {
+        val fromModels = store.squareModels.flatMap { it.enableGroups }.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        val source = if (fromModels.isNotEmpty()) fromModels else store.squareGroupRatios.keys.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        val sorted = source.sortedWith(compareBy<String> { if (it == "default") 0 else 1 }.thenBy { it.lowercase() })
+        listOf("全部") + sorted
+    }
+
+    LaunchedEffect(groupOptions) {
+        if (groupFilter != "全部" && groupFilter !in groupOptions) groupFilter = "全部"
+    }
+
     val displayItems = remember(
-        keyOnlyMode, query, gradeFilter, sortMode,
+        keyOnlyMode, query, gradeFilter, groupFilter, isBuiltinSite, sortMode,
         store.models, store.squareModels, store.perfSnapshot, store.squareGroupRatios,
     ) {
         val base: List<ModelRowItem> = if (!keyOnlyMode) {
@@ -121,8 +138,9 @@ fun ModelsPage(
         val filtered = base.filter { item ->
             val matchQuery = q.isEmpty() || item.name.lowercase().contains(q) || item.ownerLabel.lowercase().contains(q)
             val grade = item.pricing?.grade?.uppercase()
-            val matchGrade = gradeFilter == "全部" || grade == gradeFilter
-            matchQuery && matchGrade
+            val matchGrade = !isBuiltinSite || gradeFilter == "全部" || grade == gradeFilter
+            val matchGroup = groupFilter == "全部" || item.pricing?.enableGroups?.contains(groupFilter) == true
+            matchQuery && matchGrade && matchGroup
         }
         when (sortMode) {
             1 -> filtered.sortedBy { item ->
@@ -230,17 +248,35 @@ fun ModelsPage(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
+                if (isBuiltinSite) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        gradeOptions.forEach { g ->
+                            PillButton(
+                                text = if (g == "全部") "全部等级" else "等级 $g",
+                                onClick = { gradeFilter = g },
+                                primary = gradeFilter == g,
+                                modifier = Modifier.widthIn(min = 74.dp),
+                            )
+                        }
+                    }
+                }
+
                 Spacer(Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    gradeOptions.forEach { g ->
+                    groupOptions.forEach { g ->
                         PillButton(
-                            text = if (g == "全部") "全部等级" else "等级 $g",
-                            onClick = { gradeFilter = g },
-                            primary = gradeFilter == g,
+                            text = if (g == "全部") "全部分组" else "分组 $g",
+                            onClick = { groupFilter = g },
+                            primary = groupFilter == g,
                             modifier = Modifier.widthIn(min = 74.dp),
                         )
                     }
@@ -335,7 +371,7 @@ fun ModelsPage(
                         text = when {
                             keyOnlyMode && !store.hasSk -> "配置 sk- 密钥后，这里只展示该 Key 能用的模型。"
                             store.isSquareLoading || store.isLoading -> "正在拉取模型列表与报价数据…"
-                            query.isNotBlank() || gradeFilter != "全部" -> "没有符合当前搜索或等级筛选条件的模型。"
+                            query.isNotBlank() || (isBuiltinSite && gradeFilter != "全部") || groupFilter != "全部" -> "没有符合当前搜索或筛选条件的模型。"
                             keyOnlyMode -> "暂未获取到当前 Key 的可用模型，请检查 sk- 密钥是否有效。"
                             else -> "暂无模型数据，稍后自动同步。"
                         },
@@ -360,7 +396,11 @@ fun ModelsPage(
         renderInRootScaffold = false,
         show = detail != null,
         title = detail?.name ?: "模型详情",
-        summary = detail?.let { "${it.ownerLabel} · 等级 ${it.pricing?.grade ?: "-"}" } ?: "",
+        summary = detail?.let {
+            val extra = if (isBuiltinSite) "等级 ${it.pricing?.grade ?: "-"}"
+            else "分组 " + (it.pricing?.enableGroups?.takeIf { g -> g.isNotEmpty() }?.joinToString("/") ?: "默认")
+            "${it.ownerLabel} · $extra"
+        } ?: "",
         onDismissRequest = { selectedDetail = null },
     ) {
         if (detail != null) {
@@ -485,8 +525,28 @@ private fun ModelSquareCard(
                 )
             }
             Spacer(Modifier.width(8.dp))
-            val grade = p?.grade ?: "?"
-            GradeBadge(label = grade)
+            if (store.activeSite.isBuiltin) {
+                val grade = p?.grade ?: "?"
+                GradeBadge(label = grade)
+            } else {
+                val groupTag = p?.enableGroups?.firstOrNull() ?: "分组"
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = 22.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.12f))
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        groupTag,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MiuixTheme.colorScheme.primary,
+                        maxLines = 1,
+                    )
+                }
+            }
         }
 
         Spacer(Modifier.height(10.dp))
