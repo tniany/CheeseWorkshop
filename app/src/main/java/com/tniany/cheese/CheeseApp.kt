@@ -3328,32 +3328,54 @@ private fun AppUpdateDialog(
     onOpenPage: () -> Unit,
 ) {
     val rel = release ?: return
+    // 防误触：不设置 onDismissRequest，点击弹窗外部或按系统返回键均不会关闭弹窗，
+    // 只能通过弹窗底部「稍后再说」按钮主动关闭。
     OverlayDialog(
         renderInRootScaffold = false,
         show = show,
         title = "发现新版本 v${rel.versionName}",
-        summary = "当前版本 v${BuildConfig.VERSION_NAME} · ${rel.title}" +
-            (if (rel.publishedAt.isNotBlank()) "（${rel.publishedAt}）" else ""),
-        onDismissRequest = onDismiss,
+        summary = "当前版本 v${BuildConfig.VERSION_NAME}" +
+            (if (rel.publishedAt.isNotBlank()) " · 发布于 ${rel.publishedAt}" else ""),
+        onDismissRequest = null,
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 220.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.5f))
-                    .padding(12.dp),
-            ) {
-                Text(
-                    rel.notes.ifBlank { "暂无更新说明" },
-                    fontSize = 12.sp,
-                    lineHeight = 19.sp,
-                    color = MiuixTheme.colorScheme.onSurface,
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "更新内容",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MiuixTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        "内容较长可下滑查看",
+                        fontSize = 11.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 72.dp, max = 220.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.55f))
+                        .verticalScroll(rememberScrollState())
+                        .padding(12.dp),
+                ) {
+                    Text(
+                        rel.notes.ifBlank { "暂无更新说明" },
+                        fontSize = 12.sp,
+                        lineHeight = 19.sp,
+                        color = MiuixTheme.colorScheme.onSurface,
+                    )
+                }
             }
 
             if (downloading || downloadedFile != null) {
@@ -3362,38 +3384,42 @@ private fun AppUpdateDialog(
                     modifier = Modifier.fillMaxWidth().height(5.dp),
                 )
                 Text(
-                    if (downloadedFile != null) "安装包已下载完成，点击下方按钮即可安装"
+                    if (downloadedFile != null) "安装包已下载完成，点击「立即安装」完成更新"
                     else "正在下载安装包… ${(progress * 100).roundToInt()}%" + (if (downloadHint.isNotBlank()) "\n$downloadHint" else ""),
                     fontSize = 12.sp,
+                    lineHeight = 18.sp,
                     color = MiuixTheme.colorScheme.primary,
                 )
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    "下载线路（默认自动依次尝试国内加速源）",
-                    fontSize = 11.sp,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    UpdateChecker.DOWNLOAD_SOURCE_LABELS.forEachIndexed { idx, label ->
-                        PillButton(
-                            text = label,
-                            onClick = { onSelectSource(idx) },
-                            primary = sourceIndex == idx,
-                            enabled = !downloading,
-                        )
+            if (downloadedFile == null) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        "下载线路（默认自动依次尝试国内加速源）",
+                        fontSize = 11.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        UpdateChecker.DOWNLOAD_SOURCE_LABELS.forEachIndexed { idx, label ->
+                            PillButton(
+                                text = label,
+                                onClick = { onSelectSource(idx) },
+                                primary = sourceIndex == idx,
+                                enabled = !downloading,
+                            )
+                        }
                     }
                 }
             }
 
-            if (error != null) {
+            if (error != null && downloadedFile == null) {
                 Text(
-                    "下载失败：$error",
+                    "下载失败：$error\n可切换其他下载线路后点击「重试下载」，或点「打开发布页」手动下载。",
                     fontSize = 12.sp,
+                    lineHeight = 18.sp,
                     color = Color(0xFFEF4444),
                     fontWeight = FontWeight.Medium,
                 )
@@ -3401,7 +3427,7 @@ private fun AppUpdateDialog(
 
             if (rel.apkUrl == null) {
                 Text(
-                    "该版本未附带 APK 附件，可点击下方「网页下载」前往 GitHub 发布页下载。",
+                    "该版本未附带 APK 直链附件，请点击「打开发布页」前往 GitHub 手动下载安装包。",
                     fontSize = 11.sp,
                     lineHeight = 16.sp,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -3413,40 +3439,52 @@ private fun AppUpdateDialog(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Button(
-                    minHeight = 36.dp, minWidth = 52.dp,
-                    insideMargin = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                    minHeight = 40.dp, minWidth = 52.dp,
+                    insideMargin = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     onClick = onOpenPage,
                     enabled = !downloading,
                     modifier = Modifier.weight(1f),
-                ) { Text("网页下载", fontSize = 13.sp) }
+                ) { Text("打开发布页", fontSize = 13.sp, maxLines = 1) }
 
                 Button(
-                    minHeight = 36.dp, minWidth = 52.dp,
-                    insideMargin = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                    minHeight = 40.dp, minWidth = 52.dp,
+                    insideMargin = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     onClick = { if (rel.apkUrl != null) onDownload() else onOpenPage() },
                     enabled = !downloading,
                     colors = ButtonDefaults.buttonColorsPrimary(),
-                    modifier = Modifier.weight(1.3f),
+                    modifier = Modifier.weight(1.25f),
                 ) {
                     Text(
                         when {
                             downloadedFile != null -> "立即安装"
-                            downloading -> "下载中…"
+                            downloading -> "下载中 ${(progress * 100).roundToInt()}%"
+                            error != null -> "重试下载"
                             rel.apkUrl != null -> "立即更新"
                             else -> "去下载"
                         },
                         fontSize = 13.sp,
+                        maxLines = 1,
                     )
                 }
             }
 
-            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "防误触已开启：点击空白处或返回键不会关闭",
+                    fontSize = 10.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier.weight(1f).padding(end = 6.dp),
+                )
                 TextButton(
-                    text = if (downloading) "后台下载中…" else "暂不更新",
+                    text = if (downloading) "下载中…" else "稍后再说",
                     onClick = onDismiss,
                     enabled = !downloading,
-                    minHeight = 28.dp,
-                    insideMargin = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
+                    minHeight = 30.dp,
+                    insideMargin = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                 )
             }
         }
