@@ -34,7 +34,7 @@
 ## 📥 下载与安装
 
 - **最新版本（推荐）**：前往 [Releases 最新页](https://github.com/tniany/CheeseWorkshop/releases/latest) 下载 `CheeseWorkshop-vX.Y.Z.apk`
-- **直接下载当前最新版**：[CheeseWorkshop-v1.6.11.apk](https://github.com/tniany/CheeseWorkshop/releases/download/v1.6.11/CheeseWorkshop-v1.6.11.apk)
+- **直接下载当前最新版**：[CheeseWorkshop-v1.6.12.apk](https://github.com/tniany/CheeseWorkshop/releases/download/v1.6.12/CheeseWorkshop-v1.6.12.apk)
 
 ### 安装说明
 1. 系统要求 **Android 7.0（API 24）及以上**。
@@ -58,7 +58,7 @@
 4. 关闭「多中转站模式」会自动切回内置小老鼠公益站，但**不会清除**其他站已保存的凭证与缓存，重新开启即可恢复。
 
 ### 3. 常用功能入口
-- **内置浏览器签到**：`总览 → 签到中心`（需开启「多中转站模式」显示总览 Tab；在卡片中选择要签到的站点即可在内置浏览器打开其签到页，第一次在网页登录后自动保持登录态）。
+- **内置浏览器签到**：`总览 → 各中转站信息卡片 → 签到`（需开启「多中转站模式」显示总览 Tab；按钮就在每张站点卡片底部，点击在内置浏览器打开该站的 `/profile` 个人中心签到页，第一次在网页登录后自动保持登录态）。
 - **外部浏览器打开站点**：`我的 → 外部浏览器打开…`。
 - **上传本地通用头像**：`关于 → 头像设置 → 上传本地通用头像`，点「恢复站内头像」可还原。
 - **手动检查更新 / 仓库地址**：`关于 → 开源仓库与更新`。

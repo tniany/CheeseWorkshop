@@ -495,7 +495,7 @@ fun CheeseApp(store: DashboardStore) {
                                             onManageSites = { showSiteManagerPage = true },
                                             onBindSite = { siteToBindPat = it },
                                             onOpenSiteCheckin = { siteBase ->
-                                                inAppBrowserUrl = siteBase.trim().trimEnd('/') + "/billing/checkin"
+                                                inAppBrowserUrl = siteBase.trim().trimEnd('/') + "/profile"
                                             },
                                         )
                                         "models" -> ModelsPage(

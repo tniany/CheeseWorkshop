@@ -236,44 +236,6 @@ fun OverviewPage(
             }
         }
 
-        item {
-            GlassCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("签到中心", fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                    Text(
-                        "内置浏览器打开",
-                        fontSize = 11.sp,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "选择要签到的中转站，登录站点账号后点击签到领额度",
-                    fontSize = 11.sp,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    store.sites.forEach { s ->
-                        Button(
-                            minHeight = 34.dp, minWidth = 52.dp,
-                            insideMargin = PaddingValues(horizontal = 12.dp, vertical = 5.dp),
-                            onClick = { onOpenSiteCheckin(s.baseUrl) },
-                        ) {
-                            Text("签到 · ${s.title}", fontSize = 12.sp, maxLines = 1)
-                        }
-                    }
-                }
-            }
-        }
-
         if (boundSites.isEmpty()) {
             item {
                 GlassCard {
@@ -332,6 +294,7 @@ fun OverviewPage(
                 onSwitchWorkspace = { onSwitchWorkspace(s.id) },
                 onFocusDetail = { selectedScope = s.id },
                 onShowAll = { selectedScope = "ALL" },
+                onCheckin = { onOpenSiteCheckin(s.baseUrl) },
             )
         }
 
@@ -358,7 +321,8 @@ fun OverviewPage(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            TextButton(minHeight = 28.dp, insideMargin = PaddingValues(horizontal = 8.dp, vertical = 3.dp), text = "绑定 PAT", onClick = { onBindSite(s) })
+                            TextButton(minHeight = 28.dp, insideMargin = PaddingValues(horizontal = 6.dp, vertical = 3.dp), text = "签到", onClick = { onOpenSiteCheckin(s.baseUrl) })
+                            TextButton(minHeight = 28.dp, insideMargin = PaddingValues(horizontal = 6.dp, vertical = 3.dp), text = "绑定 PAT", onClick = { onBindSite(s) })
                         }
                     }
                 }
@@ -382,6 +346,7 @@ private fun SiteOverviewCard(
     onSwitchWorkspace: () -> Unit,
     onFocusDetail: () -> Unit,
     onShowAll: () -> Unit,
+    onCheckin: () -> Unit,
 ) {
     GlassCard {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -433,6 +398,12 @@ private fun SiteOverviewCard(
                 text = "只看此站",
                 onClick = onFocusDetail,
                 primary = false,
+                modifier = Modifier.weight(1f),
+            )
+            PillButton(
+                text = "签到",
+                onClick = onCheckin,
+                primary = true,
                 modifier = Modifier.weight(1f),
             )
         }

@@ -62,8 +62,7 @@ fun InAppBrowserPage(
 
     val cleanBase = baseUrl.trim().trimEnd('/')
     val shortcuts = listOf(
-        "签到页" to "$cleanBase/billing/checkin",
-        "个人中心" to "$cleanBase/console/personal",
+        "签到/个人中心" to "$cleanBase/profile",
         "控制台首页" to "$cleanBase/console",
         "令牌管理" to "$cleanBase/console/token",
         "站点首页" to cleanBase,
