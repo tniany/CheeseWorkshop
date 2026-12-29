@@ -97,6 +97,7 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import com.tniany.cheese.liquid.LiquidGlassBottomBar
 import top.yukonga.miuix.kmp.blur.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
@@ -625,13 +626,11 @@ fun CheeseApp(store: DashboardStore) {
                     }
 
                     if (!showPlaygroundPage && !showSiteManagerPage && !inSetupGate) {
-                    GlassBottomBar(
+                    LiquidGlassBottomBar(
                         items = navItems,
                         selectedIndex = pagerState.currentPage.coerceIn(0, navItems.size - 1),
-                        pagePosition = (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, (navItems.size - 1).toFloat()),
-                        isDark = isDark,
-                        glassEnabled = store.liquidGlassEnabled,
-                        backdrop = bottomBarBackdrop,
+                        isBlurActive = store.liquidGlassEnabled && isRuntimeShaderSupported(),
+                        backdrop = bottomBarBackdrop.takeIf { store.liquidGlassEnabled && isRuntimeShaderSupported() },
                         onItemClick = { index ->
                             showAboutPage = false
                             showPlaygroundPage = false
