@@ -134,3 +134,9 @@
 ## 📄 声明
 
 本项目为小老鼠公益站的第三方个人面板客户端，与 New API 官方无隶属关系。代码公开仅供学习与技术交流使用。
+
+## 开源致谢
+
+- [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass)（Apache-2.0）：底部液态玻璃透镜折射（Lens）、色散与内阴影实现参考。
+- [compose-miuix-ui/miuix](https://github.com/compose-miuix-ui/miuix)（Apache-2.0）：Miuix UI 组件库、`miuix-blur` 模糊着色器及 `component/liquid` 液态玻璃底栏移植来源。
+- [JetBrains/compose-multiplatform](https://github.com/JetBrains/compose-multiplatform)（Apache-2.0）：声明式 UI 框架。

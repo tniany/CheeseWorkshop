@@ -2677,6 +2677,47 @@ private fun AboutPage(
 
         item {
             GlassCard {
+                CardTitle(title = "开源项目引用声明")
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "本项目引用了以下开源项目的代码或组件，在此向原作者与社区致谢。相关源文件中均保留原始版权声明（SPDX-License-Identifier），并严格遵循对应开源许可证。",
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+                Spacer(Modifier.height(10.dp))
+
+                OpenSourceCreditItem(
+                    name = "AndroidLiquidGlass",
+                    ownerRepo = "Kyant0/AndroidLiquidGlass",
+                    license = "Apache-2.0",
+                    usage = "底部液态玻璃透镜折射（Lens）着色器、色散效果、弹性形变与玻璃内阴影的实现来源。",
+                    url = "https://github.com/Kyant0/AndroidLiquidGlass",
+                    onOpen = { openBrowser(context, it) },
+                )
+                Spacer(Modifier.height(8.dp))
+                OpenSourceCreditItem(
+                    name = "Miuix（含 miuix-blur）",
+                    ownerRepo = "compose-miuix-ui/miuix",
+                    license = "Apache-2.0",
+                    usage = "整体 UI 组件库、图标与背景模糊着色器；liquid 液态玻璃底栏代码移植自其官方示例 component/liquid。",
+                    url = "https://github.com/compose-miuix-ui/miuix",
+                    onOpen = { openBrowser(context, it) },
+                )
+                Spacer(Modifier.height(8.dp))
+                OpenSourceCreditItem(
+                    name = "Compose Multiplatform / Jetpack Compose",
+                    ownerRepo = "JetBrains/compose-multiplatform",
+                    license = "Apache-2.0",
+                    usage = "声明式 UI 框架、手势交互、弹簧动画与界面状态管理。",
+                    url = "https://github.com/JetBrains/compose-multiplatform",
+                    onOpen = { openBrowser(context, it) },
+                )
+            }
+        }
+
+        item {
+            GlassCard {
                 InfoRow("当前版本", "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
                 InfoRow("站点", store.site.systemName)
                 InfoRow("接口地址", store.baseUrl.removeSuffix("/"))
@@ -3485,6 +3526,74 @@ private fun GroupInfoBlock(
             onClick = { onCopy("欢迎加入$groupTitle：$groupNumber，作者：QQ3581738884 浅月 tniay", "群聊文案") },
             primary = false,
             modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun OpenSourceCreditItem(
+    name: String,
+    ownerRepo: String,
+    license: String,
+    usage: String,
+    url: String,
+    onOpen: (String) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.65f))
+            .clickable { onOpen(url) }
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                name,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MiuixTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(8.dp))
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.12f))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            ) {
+                Text(
+                    license,
+                    fontSize = 10.sp,
+                    color = MiuixTheme.colorScheme.primary,
+                    maxLines = 1,
+                )
+            }
+        }
+        Spacer(Modifier.height(3.dp))
+        Text(
+            ownerRepo,
+            fontSize = 11.sp,
+            color = MiuixTheme.colorScheme.primary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            usage,
+            fontSize = 11.sp,
+            lineHeight = 16.sp,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "查看开源项目 →",
+            fontSize = 11.sp,
+            color = MiuixTheme.colorScheme.primary,
         )
     }
 }
