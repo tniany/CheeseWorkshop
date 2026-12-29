@@ -18,8 +18,8 @@ android {
         applicationId = "com.tniany.cheese"
         minSdk = 24
         targetSdk = 37
-        versionCode = 31
-        versionName = "1.6.16"
+        versionCode = 32
+        versionName = "1.6.17"
     }
 
     buildFeatures {
@@ -61,6 +61,7 @@ plugins.withType<org.jetbrains.kotlin.gradle.plugin.KotlinBasePlugin> {
 dependencies {
     implementation("top.yukonga.miuix.kmp:miuix-ui:0.9.4")
     implementation("top.yukonga.miuix.kmp:miuix-preference:0.9.4")
+    implementation("top.yukonga.miuix.kmp:miuix-blur:0.9.4")
     implementation("top.yukonga.miuix.kmp:miuix-icons:0.9.4")
     implementation("org.jetbrains.compose.ui:ui:1.12.0")
     implementation("org.jetbrains.compose.foundation:foundation:1.12.0")

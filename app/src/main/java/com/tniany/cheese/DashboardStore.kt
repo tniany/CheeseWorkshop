@@ -25,6 +25,39 @@ class DashboardStore(context: Context) {
     private val appContext = context.applicationContext
     private val prefs = context.getSharedPreferences("newapi_dashboard_prefs", Context.MODE_PRIVATE)
 
+    init {
+        runCatching {
+            val launches = prefs.getInt("app_launch_count", 0) + 1
+            prefs.edit().putInt("app_launch_count", launches).apply()
+        }
+    }
+
+    val appLaunchCount: Int
+        get() = prefs.getInt("app_launch_count", 1)
+
+    var starPromptNeverShow by mutableStateOf(prefs.getBoolean("star_prompt_never", false))
+        private set
+
+    var starPromptClicked by mutableStateOf(prefs.getLong("star_prompt_clicked_at", 0L) > 0L)
+        private set
+
+    val starPromptLastDismissAt: Long
+        get() = prefs.getLong("star_prompt_last_dismiss_at", 0L)
+
+    fun markStarClicked() {
+        prefs.edit().putLong("star_prompt_clicked_at", System.currentTimeMillis()).apply()
+        starPromptClicked = true
+    }
+
+    fun dismissStarPrompt() {
+        prefs.edit().putLong("star_prompt_last_dismiss_at", System.currentTimeMillis()).apply()
+    }
+
+    fun neverShowStarPrompt() {
+        prefs.edit().putBoolean("star_prompt_never", true).apply()
+        starPromptNeverShow = true
+    }
+
     var customAvatarPath by mutableStateOf(prefs.getString("custom_avatar_path", "") ?: "")
         private set
 

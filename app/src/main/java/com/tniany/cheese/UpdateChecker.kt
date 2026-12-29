@@ -4,7 +4,10 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
@@ -21,10 +24,94 @@ data class AppRelease(
     val isNewer: Boolean,
 )
 
+data class RepoStats(
+    val stars: Int,
+    val totalDownloads: Long,
+    val latestTag: String,
+    val latestDownloads: Long,
+)
+
 object UpdateChecker {
     const val REPO_URL = "https://github.com/tniany/CheeseWorkshop"
+    private const val API_REPO = "https://api.github.com/repos/tniany/CheeseWorkshop"
+    private const val API_RELEASES = "https://api.github.com/repos/tniany/CheeseWorkshop/releases?per_page=100"
     private const val API_LATEST_RELEASE = "https://api.github.com/repos/tniany/CheeseWorkshop/releases/latest"
     private const val API_TAGS = "https://api.github.com/repos/tniany/CheeseWorkshop/tags?per_page=1"
+
+    @Volatile private var cachedRepoStats: RepoStats? = null
+    @Volatile private var cachedRepoStatsAt: Long = 0L
+
+    /** 获取仓库 Star 数与各 Release 安装包累计下载次数（内存缓存 5 分钟，避免触发 GitHub 限流）。 */
+    suspend fun fetchRepoStats(force: Boolean = false): RepoStats? = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        cachedRepoStats?.let { cached ->
+            if (!force && now - cachedRepoStatsAt < 5 * 60 * 1000L) return@withContext cached
+        }
+        try {
+            coroutineScope {
+                val repoDeferred = async { getJson(API_REPO) }
+                val releasesDeferred = async { getJsonArray(API_RELEASES) }
+                val repoJson = repoDeferred.await()
+                val releases = releasesDeferred.await()
+
+                val stars = repoJson.optInt("stargazers_count", 0)
+                var totalDownloads = 0L
+                var latestTag = ""
+                var latestDownloads = 0L
+                for (i in 0 until releases.length()) {
+                    val rel = releases.optJSONObject(i) ?: continue
+                    if (rel.optBoolean("draft", false)) continue
+                    if (latestTag.isEmpty()) {
+                        latestTag = rel.optString("tag_name")
+                    }
+                    val assets = rel.optJSONArray("assets")
+                    if (assets != null) {
+                        for (j in 0 until assets.length()) {
+                            val asset = assets.optJSONObject(j) ?: continue
+                            val count = asset.optLong("download_count", 0L)
+                            totalDownloads += count
+                            if (i == 0) latestDownloads += count
+                        }
+                    }
+                }
+                RepoStats(
+                    stars = stars,
+                    totalDownloads = totalDownloads,
+                    latestTag = latestTag,
+                    latestDownloads = latestDownloads,
+                ).also {
+                    cachedRepoStats = it
+                    cachedRepoStatsAt = System.currentTimeMillis()
+                }
+            }
+        } catch (_: Exception) {
+            cachedRepoStats
+        }
+    }
+
+    private fun getJson(url: String): JSONObject {
+        val conn = openConnection(url)
+        try {
+            val code = conn.responseCode
+            val body = readBody(conn, code)
+            if (code !in 200..299) throw ApiException("HTTP $code")
+            return JSONObject(body)
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun getJsonArray(url: String): JSONArray {
+        val conn = openConnection(url)
+        try {
+            val code = conn.responseCode
+            val body = readBody(conn, code)
+            if (code !in 200..299) throw ApiException("HTTP $code")
+            return JSONArray(body)
+        } finally {
+            conn.disconnect()
+        }
+    }
 
     // 国内常用 GitHub 下载加速前缀
     private const val MIRROR_1 = "https://gh-proxy.com/"

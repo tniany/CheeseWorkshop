@@ -50,6 +50,16 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.NavigationItem
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.blur.BlendColorEntry
+import top.yukonga.miuix.kmp.blur.BlurBlendMode
+import top.yukonga.miuix.kmp.blur.BlurDefaults
+import top.yukonga.miuix.kmp.blur.LayerBackdrop
+import top.yukonga.miuix.kmp.blur.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.blur.textureBlur
+import top.yukonga.miuix.kmp.blur.highlight.BloomStroke
+import top.yukonga.miuix.kmp.blur.highlight.Highlight
+import top.yukonga.miuix.kmp.blur.highlight.LightPosition
+import top.yukonga.miuix.kmp.blur.highlight.LightSource
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
 
@@ -67,6 +77,7 @@ fun GlassBottomBar(
     onItemClick: (Int) -> Unit,
     onLiveDrag: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    backdrop: LayerBackdrop? = null,
 ) {
     val count = items.size.coerceAtLeast(1)
     val scope = rememberCoroutineScope()
@@ -120,8 +131,41 @@ fun GlassBottomBar(
         }
     }
 
+    val realGlass = glassEnabled && backdrop != null && isRuntimeShaderSupported()
+
+    // 真·毛玻璃渲染参数：背景模糊 + 高饱和混色 + 3D 光源玻璃边缘高光
+    val blurColors = BlurDefaults.blurColors(
+        blendColors = listOf(
+            BlendColorEntry(
+                color = surface.copy(alpha = if (isDark) 0.28f else 0.36f),
+                mode = BlurBlendMode.SrcOver,
+            ),
+        ),
+        saturation = 1.45f,
+        contrast = 1.06f,
+        brightness = if (isDark) 0.02f else 0.03f,
+    )
+    val glassHighlight = remember(isDark) {
+        Highlight(
+            width = 1.2.dp,
+            alpha = 0.95f,
+            style = BloomStroke(
+                color = Color.White.copy(alpha = if (isDark) 0.14f else 0.22f),
+                innerBlurRadius = 4.dp,
+                primaryLight = LightSource(
+                    position = LightPosition(0.2f, -0.1f, -0.5f),
+                    intensity = 0.9f,
+                ),
+                secondaryLight = LightSource(
+                    position = LightPosition(0.85f, 1.15f, -0.45f),
+                    intensity = 0.5f,
+                ),
+            ),
+        )
+    }
+
     val barBg = if (glassEnabled) {
-        surface.copy(alpha = if (isDark) 0.74f else 0.80f)
+        surface.copy(alpha = if (isDark) 0.58f else 0.64f)
     } else {
         surface.copy(alpha = 0.96f)
     }
@@ -184,15 +228,31 @@ fun GlassBottomBar(
             .padding(start = 16.dp, end = 16.dp, top = 4.dp)
             .padding(bottom = bottomInset + 12.dp),
     ) {
+        val pillModifier: Modifier = if (realGlass && backdrop != null) {
+            Modifier
+                .textureBlur(
+                    backdrop = backdrop,
+                    shape = pillShape,
+                    blurRadius = 28f,
+                    colors = blurColors,
+                    highlight = glassHighlight,
+                    enabled = true,
+                )
+                .background(sheenBrush, pillShape)
+        } else {
+            Modifier
+                .clip(pillShape)
+                .background(barBg)
+                .background(sheenBrush)
+                .border(1.dp, barBorderBrush, pillShape)
+        }
+
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(68.dp)
                 .onSizeChanged { barWidthPx = it.width.toFloat() }
-                .clip(pillShape)
-                .background(barBg)
-                .background(sheenBrush)
-                .border(1.dp, barBorderBrush, pillShape)
+                .then(pillModifier)
                 .pointerInput(count) {
                     detectHorizontalDragGestures(
                         onDragStart = {

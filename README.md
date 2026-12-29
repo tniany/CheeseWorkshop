@@ -2,6 +2,8 @@
 
 [![GitHub Release](https://img.shields.io/github/v/release/tniany/CheeseWorkshop?label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC&color=4f8cff)](https://github.com/tniany/CheeseWorkshop/releases/latest)
 [![Platform](https://img.shields.io/badge/Android-7.0%2B%20(API%2024)-3ddc84?logo=android&logoColor=white)](https://www.android.com/)
+[![GitHub Stars](https://img.shields.io/github/stars/tniany/CheeseWorkshop?style=flat-square&label=Star&color=ffb21d)](https://github.com/tniany/CheeseWorkshop/stargazers)
+[![GitHub Downloads](https://img.shields.io/github/downloads/tniany/CheeseWorkshop/total?style=flat-square&label=%E7%B4%AF%E8%AE%A1%E4%B8%8B%E8%BD%BD&color=3ddc84)](https://github.com/tniany/CheeseWorkshop/releases)
 ![UI](https://img.shields.io/badge/UI-Miuix%200.9.4%20%2B%20Compose-blue)
 
 一款基于 **New API** 的中转站个人面板 Android 客户端，内置 **小老鼠公益站**（`https://api.tniay.top/`），界面采用 **Miuix + 液态玻璃（Liquid Glass）** 风格设计。
@@ -25,7 +27,7 @@
 | **模型广场** | 小老鼠公益站支持「等级筛选（S/A/B…）+ 模型分组筛选」；其他中转站支持「模型分组筛选」，卡片展示对应分组标签 |
 | **演练场** | 应用内直接对话测试模型，自动使用当前主密钥，无需手动输入 `sk-`；切换站点自动同步密钥 |
 | **本地通用头像** | 支持从相册上传本地图片作为通用头像，自动裁方压缩，仅保存在本机；全页面统一生效，可随时恢复为站内同步头像 |
-| **内置浏览器签到** | 内置 WebView 浏览器直接打开当前站点签到页（`/billing/checkin`），内置签到页/个人中心/控制台/令牌管理快捷跳转，保留 Cookie 登录态，支持网页内前进后退 |
+| **内置浏览器签到** | 内置 WebView 浏览器直接打开当前站点个人中心签到页（`/profile`），内置签到页/个人中心/控制台/令牌管理快捷跳转，保留 Cookie 登录态，支持网页内前进后退 |
 | **版本检查与自动更新** | 启动自动静默检查 GitHub 最新 Release，也可在「关于」手动检查；发现新版本弹出更新弹窗展示日志，支持 App 内下载 APK（带进度条）直接安装，或跳转网页下载 |
 | **国内加速下载** | 更新下载内置多个实测连通的 GitHub 加速源（自动依次尝试 + 失败回退官方直连），带 APK 文件头校验；也可手动切换指定加速源或官方直连 |
 
@@ -34,7 +36,7 @@
 ## 📥 下载与安装
 
 - **最新版本（推荐）**：前往 [Releases 最新页](https://github.com/tniany/CheeseWorkshop/releases/latest) 下载 `CheeseWorkshop-vX.Y.Z.apk`
-- **直接下载当前最新版**：[CheeseWorkshop-v1.6.16.apk](https://github.com/tniany/CheeseWorkshop/releases/download/v1.6.16/CheeseWorkshop-v1.6.16.apk)
+- **直接下载当前最新版**：[CheeseWorkshop-v1.6.17.apk](https://github.com/tniany/CheeseWorkshop/releases/download/v1.6.17/CheeseWorkshop-v1.6.17.apk)
 
 ### 安装说明
 1. 系统要求 **Android 7.0（API 24）及以上**。

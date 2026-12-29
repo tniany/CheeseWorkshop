@@ -97,6 +97,9 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.blur.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Back
@@ -148,6 +151,7 @@ fun CheeseApp(store: DashboardStore) {
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
     val pagerState = rememberPagerState(pageCount = { if (store.multiSiteEnabled) 6 else 5 })
+    val bottomBarBackdrop = rememberLayerBackdrop()
 
     var showAboutPage by remember { mutableStateOf(false) }
     var showPlaygroundPage by remember { mutableStateOf(false) }
@@ -173,6 +177,7 @@ fun CheeseApp(store: DashboardStore) {
     var tokenToDelete by remember { mutableStateOf<ApiToken?>(null) }
     var selectedLog by remember { mutableStateOf<LogEntry?>(null) }
     var fullInfoDetail by remember { mutableStateOf<FullInfoDetail?>(null) }
+    var showStarDialog by remember { mutableStateOf(false) }
 
     var updateRelease by remember { mutableStateOf<AppRelease?>(null) }
     var updateChecking by remember { mutableStateOf(false) }
@@ -184,6 +189,26 @@ fun CheeseApp(store: DashboardStore) {
     var updateDownloadedFile by remember { mutableStateOf<File?>(null) }
     var updateSourceIndex by remember { mutableStateOf(0) }
     var updateDownloadHint by remember { mutableStateOf("") }
+
+    // Star 推荐弹窗自动触发：第 3 次启动及以后、已完成绑定、距上次关闭满 3 天，
+    // 且未点过 Star、未选择「不再提醒」，并避开新版本更新弹窗。
+    LaunchedEffect(Unit) {
+        delay(8000L)
+        val now = System.currentTimeMillis()
+        val cooldownMs = 3L * 24 * 60 * 60 * 1000
+        val updateBlocking = updateRelease?.isNewer == true && showUpdateDialog
+        if (
+            !store.starPromptNeverShow &&
+            !store.starPromptClicked &&
+            store.appLaunchCount >= 3 &&
+            store.hasAnyCredential &&
+            !showSetupConfirm &&
+            !updateBlocking &&
+            now - store.starPromptLastDismissAt > cooldownMs
+        ) {
+            showStarDialog = true
+        }
+    }
 
     fun runUpdateCheck(manual: Boolean) {
         if (updateChecking) return
@@ -352,10 +377,17 @@ fun CheeseApp(store: DashboardStore) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
                 ) {
+                    val inSetupGate = !store.hasAnyCredential || showSetupConfirm
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(
+                                if (store.liquidGlassEnabled && isRuntimeShaderSupported()) Modifier.layerBackdrop(bottomBarBackdrop)
+                                else Modifier,
+                            ),
+                    ) {
                     Box(modifier = Modifier.fillMaxSize().background(surfaceColor))
                     AmbientBlobs(modifier = Modifier.fillMaxSize())
-
-                    val inSetupGate = !store.hasAnyCredential || showSetupConfirm
 
                     Column(modifier = Modifier.fillMaxSize()) {
                         if (!inSetupGate) {
@@ -447,6 +479,7 @@ fun CheeseApp(store: DashboardStore) {
                                     updateChecking = updateChecking,
                                     updateStatusText = updateStatusText,
                                     onCheckUpdate = { runUpdateCheck(manual = true) },
+                                    onManualStarClick = { store.markStarClicked() },
                                 )
                             } else if (showSiteManagerPage) {
                                 SiteManagerPage(
@@ -589,6 +622,8 @@ fun CheeseApp(store: DashboardStore) {
                         }
                     }
 
+                    }
+
                     if (!showPlaygroundPage && !showSiteManagerPage && !inSetupGate) {
                     GlassBottomBar(
                         items = navItems,
@@ -596,6 +631,7 @@ fun CheeseApp(store: DashboardStore) {
                         pagePosition = (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, (navItems.size - 1).toFloat()),
                         isDark = isDark,
                         glassEnabled = store.liquidGlassEnabled,
+                        backdrop = bottomBarBackdrop,
                         onItemClick = { index ->
                             showAboutPage = false
                             showPlaygroundPage = false
@@ -894,6 +930,27 @@ fun CheeseApp(store: DashboardStore) {
                     FullInfoDialog(
                         detail = fullInfoDetail,
                         onDismiss = { fullInfoDetail = null },
+                    )
+
+                    StarRecommendDialog(
+                        show = showStarDialog,
+                        onGoStar = {
+                            store.markStarClicked()
+                            showStarDialog = false
+                            openBrowser(context, UpdateChecker.REPO_URL)
+                        },
+                        onLater = {
+                            store.dismissStarPrompt()
+                            showStarDialog = false
+                        },
+                        onNeverShow = {
+                            store.neverShowStarPrompt()
+                            showStarDialog = false
+                        },
+                        onDismiss = {
+                            store.dismissStarPrompt()
+                            showStarDialog = false
+                        },
                     )
 
                     OverlayDialog(
@@ -2331,7 +2388,7 @@ private fun MinePage(
                 )
                 SwitchPreference(
                     title = "玻璃质感与光晕背景",
-                    summary = "开启后卡片半透明高光、背景光晕（全机型兼容）",
+                    summary = "开启后底部导航真实毛玻璃模糊、玻璃边缘高光与背景光晕",
                     checked = store.liquidGlassEnabled,
                     onCheckedChange = { store.updateLiquidGlass(it) },
                     insideMargin = PaddingValues(vertical = 10.dp),
@@ -2393,8 +2450,13 @@ private fun AboutPage(
     updateChecking: Boolean,
     updateStatusText: String,
     onCheckUpdate: () -> Unit,
+    onManualStarClick: () -> Unit = {},
 ) {
     val context = LocalContext.current
+    var repoStats by remember { mutableStateOf<RepoStats?>(null) }
+    LaunchedEffect(Unit) {
+        repoStats = UpdateChecker.fetchRepoStats()
+    }
     val scope = rememberCoroutineScope()
     val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
@@ -2554,7 +2616,18 @@ private fun AboutPage(
                 Spacer(Modifier.height(10.dp))
                 InfoRow("仓库名称", "tniany/CheeseWorkshop")
                 InfoRow("仓库地址", UpdateChecker.REPO_URL, maxValueLines = 2)
-                Spacer(Modifier.height(8.dp))
+                InfoRow("GitHub Star", repoStats?.let { "${it.stars} ★" } ?: "获取中…")
+                InfoRow(
+                    "累计下载次数",
+                    repoStats?.let { "%,d 次".format(it.totalDownloads) } ?: "获取中…",
+                )
+                if (repoStats != null && repoStats!!.latestTag.isNotBlank()) {
+                    InfoRow(
+                        "最新版（${repoStats!!.latestTag}）下载",
+                        "%,d 次".format(repoStats!!.latestDownloads),
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
                 Text(
                     updateStatusText,
                     fontSize = 12.sp,
@@ -2564,8 +2637,11 @@ private fun AboutPage(
                 Spacer(Modifier.height(12.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PillButton(
-                        text = "打开 GitHub 仓库",
-                        onClick = { openBrowser(context, UpdateChecker.REPO_URL) },
+                        text = "去 GitHub 点 Star",
+                        onClick = {
+                            onManualStarClick()
+                            openBrowser(context, UpdateChecker.REPO_URL)
+                        },
                         modifier = Modifier.weight(1f),
                     )
                     PillButton(
@@ -2578,8 +2654,8 @@ private fun AboutPage(
                 Spacer(Modifier.height(8.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PillButton(
-                        text = "复制仓库地址",
-                        onClick = { onCopy(UpdateChecker.REPO_URL, "仓库地址") },
+                        text = "打开仓库",
+                        onClick = { openBrowser(context, UpdateChecker.REPO_URL) },
                         primary = false,
                         modifier = Modifier.weight(1f),
                     )
@@ -2590,6 +2666,13 @@ private fun AboutPage(
                         modifier = Modifier.weight(1f),
                     )
                 }
+                Spacer(Modifier.height(8.dp))
+                PillButton(
+                    text = "复制仓库地址",
+                    onClick = { onCopy(UpdateChecker.REPO_URL, "仓库地址") },
+                    primary = false,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
 
@@ -3404,6 +3487,106 @@ private fun GroupInfoBlock(
             primary = false,
             modifier = Modifier.weight(1f),
         )
+    }
+}
+
+@Composable
+private fun StarRecommendDialog(
+    show: Boolean,
+    onGoStar: () -> Unit,
+    onLater: () -> Unit,
+    onNeverShow: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var stats by remember { mutableStateOf<RepoStats?>(null) }
+    LaunchedEffect(show) {
+        if (show) stats = UpdateChecker.fetchRepoStats()
+    }
+
+    OverlayDialog(
+        renderInRootScaffold = false,
+        show = show,
+        title = "喜欢奶酪工坊吗？",
+        summary = "开源不易，邀你点颗免费 Star 支持作者",
+        onDismissRequest = onDismiss,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(52.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFFFB21D).copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "★",
+                        fontSize = 28.sp,
+                        color = Color(0xFFFFB21D),
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text(
+                        "给项目点亮一颗 Star",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MiuixTheme.colorScheme.onSurface,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        if (stats != null) {
+                            "当前已有 ${stats!!.stars} 人 Star · 累计下载 %,d 次".format(stats!!.totalDownloads)
+                        } else {
+                            "让更多人看到小老鼠的奶酪工坊"
+                        },
+                        fontSize = 12.sp,
+                        color = MiuixTheme.colorScheme.primary,
+                    )
+                }
+            }
+
+            Text(
+                "如果奶酪工坊帮你省了签到、查余额和挑模型的功夫，欢迎去 GitHub 点一颗免费 Star，这是对小作坊最大的鼓励！",
+                fontSize = 13.sp,
+                lineHeight = 20.sp,
+                color = MiuixTheme.colorScheme.onSurface,
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Button(
+                    minHeight = 40.dp, minWidth = 52.dp,
+                    insideMargin = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    onClick = onLater,
+                    modifier = Modifier.weight(1f),
+                ) { Text("稍后再说", fontSize = 13.sp, maxLines = 1) }
+
+                Button(
+                    minHeight = 40.dp, minWidth = 52.dp,
+                    insideMargin = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    onClick = onGoStar,
+                    colors = ButtonDefaults.buttonColorsPrimary(),
+                    modifier = Modifier.weight(1.3f),
+                ) { Text("去 GitHub 点 Star", fontSize = 13.sp, maxLines = 1) }
+            }
+
+            TextButton(
+                text = "不再提醒",
+                onClick = onNeverShow,
+                minHeight = 28.dp,
+                insideMargin = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+            )
+        }
     }
 }
 
